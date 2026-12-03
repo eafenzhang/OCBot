@@ -1,0 +1,20 @@
+{
+  "name": "openbot",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Open Bot desktop workspace: Rune shell + opencode service + DS Bot UI",
+  "type": "module",
+  "workspaces": [
+    "apps/engine",
+    "ui"
+  ],
+  "scripts": {
+    "dev": "pwsh scripts/dev.ps1",
+    "build": "pwsh scripts/build.ps1",
+    "engine": "bun run apps/engine/src/index.mjs",
+    "ui:build": "vite build --config ui/vite.config.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

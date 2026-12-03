@@ -1,0 +1,15 @@
+{
+  "name": "@openbot/engine",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "openbot-engine: the api/bot compatibility layer over opencode serve",
+  "main": "src/index.mjs",
+  "scripts": {
+    "start": "node src/index.mjs",
+    "dev": "node --watch src/index.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

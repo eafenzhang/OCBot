@@ -1,0 +1,17 @@
+[workspace]
+resolver = "2"
+members = [
+  "apps/shell",
+  "crates/openbot-engine-host",
+  "crates/openbot-surface",
+]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2021"
+license = "MIT"
+
+# 接入 Rune 时取消注释，并把 rev 固定到 opencode-rune 使用的同一个 anomalyco/rune 提交。
+# [workspace.dependencies]
+# rune = { git = "https://github.com/anomalyco/rune", rev = "<PIN>" }
+# browser-pane = { git = "https://github.com/anomalyco/rune", rev = "<PIN>" }

@@ -1,0 +1,28 @@
+# 上游源码与下载缓存
+third_party/
+_downloads/
+_research/
+
+# Node
+node_modules/
+*/node_modules/
+.pnpm-store/
+
+# 构建产物
+dist/
+ui/dist/
+apps/engine/dist/
+target/
+
+# 本地数据与日志
+.openbot/
+*.log
+.env
+.env.*
+!.env.example
+
+# 编辑器
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
