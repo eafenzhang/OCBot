@@ -12,7 +12,11 @@
 | S2 正确性 | ✅ | 历史改为「全量打开 + 最新页轮询」，串流序号稳定；错误分级实装 |
 | S3 日常 | ✅（用量除外） | 附件、Provider 列表与 Key、推理强度已完成；用量页面暂时移除 |
 | S4 结构性 | 进行中 | 工作区文件树/读取已接；终端、子会话、技能、群聊待做 |
-| S5 打包 | 待开始 | |
+| S5 打包 | 进行中 | `scripts/smoke.ps1` 已加；自动更新未做 |
+
+S4b：Plugins 页也是死入口（`plugins-list` 未实现，页面上还有 DSH 专属的插件源/引擎诊断），
+已从构建移除。新增 `scripts/smoke.ps1`：在旁路端口启动打包后的引擎，检查健康、state、chat、
+`bot/unsupported`、UI 与 feed，然后自行清理。
 
 S4a 实测：`workspace-list` 返回 19 个根目录项、`workspace-read` 正确识别 markdown 并读回内容、
 `../package.json` 被拒（路径逃逸）；详情面板的思考强度滑杆从 High 拖到 Medium，

@@ -54,6 +54,7 @@ pwsh scripts/dev.ps1                 # 启动引擎（UI 构建产物存在时�
 pwsh scripts/install-plugin.ps1      # 可选：装进已安装的 OpenCode (Rune)
 powershell -ExecutionPolicy Bypass -File scripts\package.ps1          # 独立程序（完整版，143 MB 安装包）
 powershell -ExecutionPolicy Bypass -File scripts\package.ps1 -Slim    # 精简版（28 MB，复用本机 opencode）
+powershell -ExecutionPolicy Bypass -File scripts\smoke.ps1             # 打包后冒烟检查
 cargo build -p ocbot-engine-host -p ocbot-surface -p ocbot-shell
 ```
 

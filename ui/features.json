@@ -18,7 +18,8 @@
       "schedules",
       "privacy",
       "feedback",
-      "usage"
+      "usage",
+      "plugins"
     ],
     "components": [
       "ConnectorsPage",
@@ -36,7 +37,8 @@
       "SchedulesPage",
       "PrivacyPage",
       "FeedbackPage",
-      "UsagePage"
+      "UsagePage",
+      "PluginsPage"
     ]
   },
   "postponed": {

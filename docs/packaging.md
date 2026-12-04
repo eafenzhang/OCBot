@@ -75,6 +75,18 @@ $iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
 
 卸载时会按端口 47832 找到并结束引擎，插件形态的 47831 不受影响。
 
+## 冒烟检查
+
+构建后先跑一遍，确认打包出来的东西真的能起来：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\smoke.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\smoke.ps1 -Payload dist\OCBot-slim
+```
+
+它在 47833 端口用临时数据目录启动引擎，检查 `/healthz`、`state`、`chat`、一个已删除端点
+返回 `bot/unsupported`、UI 首页与 `api/bot/feed`，最后杀掉进程并删除数据目录。
+
 ## 启动器行为
 
 1. 若 `127.0.0.1:47832` 已在监听，直接打开窗口；
