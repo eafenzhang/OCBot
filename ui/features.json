@@ -1,0 +1,44 @@
+{
+  "$comment": "Which DS Bot surfaces OC Bot keeps. Build-time only: third_party stays read-only.",
+  "removed": {
+    "pages": [
+      "account",
+      "connectors",
+      "im",
+      "phone",
+      "api",
+      "local-agents",
+      "deepseek-services",
+      "computer",
+      "browser",
+      "web-search",
+      "capabilities",
+      "secrets",
+      "groups",
+      "schedules",
+      "privacy",
+      "feedback"
+    ],
+    "components": [
+      "ConnectorsPage",
+      "ImPage",
+      "PhonePage",
+      "ApiPage",
+      "LocalAgentsPage",
+      "DeepSeekServicesPage",
+      "ComputerPage",
+      "BrowserPage",
+      "CapabilitiesPage",
+      "SecretsPage",
+      "GroupSettingsForm",
+      "NewGroupForm",
+      "SchedulesPage",
+      "PrivacyPage",
+      "FeedbackPage"
+    ]
+  },
+  "postponed": {
+    "pages": [],
+    "$comment": "Moved here from removed to re-enable a page; rebuild afterwards."
+  }
+}

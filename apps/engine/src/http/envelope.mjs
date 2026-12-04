@@ -12,6 +12,11 @@ export const fail = (message, code = 'bot/error', details) => ({
 export const NOT_IMPLEMENTED = (endpoint) =>
   fail(`OC Bot does not implement "${endpoint}" yet`, 'bot/not-implemented')
 
+// A feature OC Bot will never offer (DS Bot's own services). Kept apart from
+// NOT_IMPLEMENTED so logs say "never" instead of "not yet".
+export const UNSUPPORTED = (endpoint) =>
+  fail(`"${endpoint}" is not part of OC Bot`, 'bot/unsupported')
+
 export function sendJson(res, body, status = 200) {
   const text = JSON.stringify(body)
   res.writeHead(status, {

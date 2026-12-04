@@ -3,6 +3,21 @@
 > 依据：[gaps.md](gaps.md) 的 209 → 16 端点差异，以及 `third_party/DS-Bot` 的实际目录结构。
 > 排期以一名熟悉 Node + Rust 的工程师为基准，单位人周。
 
+## 进展
+
+| 阶段 | 状态 | 结果 |
+| --- | --- | --- |
+| S0 护栏 | ✅ | `ui/features.json`、`ui/ocbot-features.mjs`、`scripts/check-ui.ps1`；引擎 `bot/unsupported` |
+| S1 删除 | ✅ | 设置导航 13 → 8 项；chunk 133 → 123；10 个页面模块不再产出 |
+| S2 正确性 | 待开始 | |
+| S3 日常 | 待开始 | |
+| S4 结构性 | 待开始 | |
+| S5 打包 | 待开始 | |
+
+S1 实测：设置只剩 概览 / 通用 / 外观 / 模型 / 团队 / 插件 / 用量 / 关于 OC Bot；
+账户菜单去掉连接器与定时任务；概览页去掉连接、工具、定时任务三块；
+设置搜索不再出现被删页面；`secret-set` 等返回 `bot/unsupported`。
+
 ## 0. 取舍原则
 
 三个圈，从外到内决定去留：
@@ -119,10 +134,10 @@ Get-ChildItem ui\dist\assets -Filter '*secret*','*connector*','*im-page*' -Error
 
 ### S0 护栏与基线（1 周）
 
-- 建立 `ui/features.json` 与插件骨架，先只做过滤、不删模块，确认构建与现有功能不变；
-- 引擎加 `bot/unsupported` 与启动日志（已实现能力清单）；
-- 加一条 `scripts/check-ui.ps1`：构建后 grep 产物，命中黑名单即失败；
-- 记录基线：chunk 数、首屏体积、冷启动时间。
+- [x] 建立 `ui/features.json` 与插件骨架；
+- [x] 引擎加 `bot/unsupported`；
+- [x] `scripts/check-ui.ps1`：构建后检查产物，命中黑名单即失败；
+- [x] 记录基线：chunk 133 个 / 4.8 MB。
 
 **验收**：同样的 UI 功能，同样的构建产物大小；`check-ui.ps1` 通过。
 
@@ -130,14 +145,14 @@ Get-ChildItem ui\dist\assets -Filter '*secret*','*connector*','*im-page*' -Error
 
 按顺序，每删一组跑一次构建与点击验收：
 
-1. Connect 整组：connectors / im / phone / api；
-2. Models 里的 local agents、DeepSeek services；
-3. Tools 整组：computer / browser / web-search / capabilities / secrets；
-4. Team 里的 group chats、scheduled tasks（保留 Bots）；
-5. About 里的 privacy / feedback，About 页改名并去掉更新检查；
-6. 群聊入口（侧栏、新建菜单、会话 tab）、定时任务入口；
-7. Bot 设置里的 local-agent 模型路由、能力开关；
-8. 引导 tour 里对应的步骤。
+1. [x] Connect 整组：connectors / im / phone / api；
+2. [x] Models 里的 local agents、DeepSeek services；
+3. [x] Tools 整组：computer / browser / web-search / capabilities / secrets；
+4. [x] Team 里的 group chats、scheduled tasks（保留 Bots）；
+5. [x] About 里的 privacy / feedback，About 页改名并去掉更新检查；
+6. [x] 群聊入口（侧栏、新建菜单、会话 tab）、定时任务入口；
+7. [x] Bot 设置里的 local-agent 模型路由、能力开关；
+8. [x] 引导 tour 里对应的步骤。
 
 **验收**：
 

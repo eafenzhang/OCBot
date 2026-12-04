@@ -48,7 +48,12 @@ opencode 的能力清单来自它自己的 `openapi.json`（163 个路由），�
 | 联网搜索 | （UI 用 tool 卡片） | `websearch` `websearch/provider` | 目前取决于模型 |
 | 会话导入导出 | `export` / `import`（UI 有入口） | `experimental/session/import` `export` | 迁移会话 |
 
-## 第三档：DS Bot 自有服务，无 opencode 对应，不建议接
+## 第三档：DS Bot 自有服务，无 opencode 对应，已删除
+
+> S1 已完成：这些页面与入口已从构建产物移除（`ui/features.json`），
+> 引擎对相关端点返回 `bot/unsupported`。下面保留原始清单供对照。
+
+
 
 `secret-*`（密钥库）、`connector-*`（第三方连接器）、`mail-*`（邮件）、`phone-*`（手机配对）、
 `im-*`（IM 接入）、`api-*`（开放 API token）、`telemetry-*`、`diagnostics-*`、

@@ -4,9 +4,24 @@
 
 import { dirname, join } from 'node:path'
 import { homedir } from 'node:os'
-import { NOT_IMPLEMENTED, fail } from '../http/envelope.mjs'
+import { NOT_IMPLEMENTED, UNSUPPORTED, fail } from '../http/envelope.mjs'
 import { projectMessages } from '../domain/project.mjs'
 import { botView, buildState, modelRefOf } from '../domain/state.mjs'
+
+// DS Bot's own services: secrets, connectors, mail, phone pairing, IM bridges, its open
+// API, capability approvals, telemetry, its updater, and local-agent hosting (opencode is
+// that role here). The UI surfaces for these are removed at build time; this list keeps
+// stray calls answering honestly instead of "not implemented yet".
+const REMOVED_PREFIXES = [
+  'secret-', 'connector-', 'mail-', 'phone-', 'im-', 'api-', 'capability-',
+  'telemetry-', 'diagnostics-', 'local-agent-', 'avatar-', 'update-',
+]
+const REMOVED_ENDPOINTS = new Set([
+  'bot-capability', 'dsh-update-install', 'release-notes-claim', 'repo-stars',
+])
+
+const isRemoved = (endpoint) =>
+  REMOVED_ENDPOINTS.has(endpoint) || REMOVED_PREFIXES.some((prefix) => endpoint.startsWith(prefix))
 
 export const MVP_ENDPOINTS = new Set([
   'state', 'chat', 'earlier', 'send', 'stop-chat', 'models', 'efforts',
@@ -236,6 +251,11 @@ export async function handleBot({ endpoint, payload }, ctx) {
       if (error?.code === 'bot/not-found') return fail(error.message, 'bot/not-found')
       return fail(error?.message ?? 'Request failed', 'bot/internal')
     }
+  }
+
+  if (isRemoved(endpoint)) {
+    ctx.log('debug', 'unsupported endpoint', { endpoint })
+    return UNSUPPORTED(endpoint)
   }
 
   ctx.log('warn', 'unimplemented endpoint', { endpoint, mvp: MVP_ENDPOINTS.has(endpoint) })

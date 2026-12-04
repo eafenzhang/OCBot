@@ -9,6 +9,7 @@
 // or rely on `root` defaults. Keep the diff to this file small and reviewed on upgrade.
 
 import { existsSync, readFileSync } from 'node:fs'
+import { ocbotFeatures } from './ocbot-features.mjs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -35,6 +36,8 @@ export default ({
     emptyOutDir: true,
   },
   plugins: [
+    // Runs first: it rewrites upstream modules before any other plugin sees them.
+    ocbotFeatures({ featuresPath: resolve(here, 'features.json') }),
     ...(base.plugins ?? []),
     {
       name: 'ocbot-brand',
