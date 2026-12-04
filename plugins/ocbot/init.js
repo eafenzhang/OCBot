@@ -1,13 +1,9 @@
-// Window half: OC Bot's UI inside a Rune side panel.
+// Window half: OC Bot's UI in a Rune panel, plus a standalone Edge app window.
 //
-// The UI is DS Bot's web build, served by the engine at 127.0.0.1:<port>. It runs in an
-// `Embeds` surface: an isolated private web context owned by this plugin, which keeps the
-// app's own cookies and history out of it. `index.html` loads `/bridge.js` (same origin),
-// so `window.dsBotApp` exists before the app module runs; no eval is needed.
-//
-// A panel, not an auxiliary window: the panel's render gets the pane's real width/height,
-// while the auxiliary window reported 0x0 on its first frames and left the embed at a few
-// pixels wide. The window can come back once that sizing is understood.
+// The UI is DS Bot's web build served by the engine at 127.0.0.1:<port>. The panel runs
+// it in a plugin-owned `Embeds` surface (isolated cookies/history). The standalone window
+// is the system browser in app mode: Rune's auxiliary window reported 0x0 for its first
+// frames and squeezed the embed, and an Edge app window has none of that sizing problem.
 
 const plugin = require("@opencode/plugin");
 const ui = require("@opencode/ui");
@@ -18,9 +14,9 @@ const PANEL = "main";
 module.exports = plugin.defineWindow((ctx) => {
     const Embeds = ctx.GetService("Embeds");
     const Layout = ctx.GetService("Layout");
-    const Windows = ctx.GetService("Windows");
     const Sessions = ctx.GetService("Sessions");
     const Http = ctx.GetService("Http");
+    const Process = ctx.GetService("Process");
     const App = ctx.GetService("App");
 
     const options = App.PluginOptions ? App.PluginOptions() : {};
@@ -30,7 +26,7 @@ module.exports = plugin.defineWindow((ctx) => {
     const entry = token ? `${base}/?token=${encodeURIComponent(token)}` : `${base}/`;
 
     const changed = ctx.CreateSignal();
-    const state = { embed: null, error: null, opening: false, width: 0, height: 0 };
+    const state = { embed: null, error: null, opening: false };
 
     function body(props) {
         // Reading the version subscribes this render to the signal's fires.
@@ -53,39 +49,6 @@ module.exports = plugin.defineWindow((ctx) => {
             }),
         ]);
     }
-
-    // The auxiliary window reports 0x0 until its first resize, and a 0-wide root squeezes
-    // the embed into a one-character column. Show the measured size while waiting and
-    // let the open path nudge the window so a real size arrives.
-    function windowBody(props) {
-        changed.Version();
-        const width = Math.floor(props?.width ?? 0);
-        const height = Math.floor(props?.height ?? 0);
-        state.width = width;
-        state.height = height;
-
-        if (state.embed !== null && width > 1 && height > 1) {
-            return ui.col({ w: width, h: height }, [
-                ui.embed({ embed: state.embed, w: "full", h: "full", radius: 0 }),
-            ]);
-        }
-        const message = state.embed === null
-            ? (state.error ?? "Open the window from the command palette once.")
-            : `Waiting for the window size (${width}x${height})…`;
-        return ui.col({ w: 1280, h: 840, center: true }, [
-            ui.text(message, { color: "text-weak", center: true }),
-        ]);
-    }
-
-    ctx.AddWindow({
-        id: "main",
-        title: "OC Bot",
-        width: 1280,
-        height: 840,
-        minWidth: 960,
-        minHeight: 640,
-        render: (_view, props) => windowBody(props),
-    });
 
     ctx.AddPanel({
         id: PANEL,
@@ -119,37 +82,6 @@ module.exports = plugin.defineWindow((ctx) => {
         }
     }
 
-    async function openWindow() {
-        if (state.opening) return;
-        state.opening = true;
-        state.error = null;
-        changed.Fire();
-        try {
-            if (!Embeds.Available()) {
-                state.error = "This build has no embedded web engine; OC Bot cannot render.";
-                return;
-            }
-            await syncWorkspace();
-            if (state.embed === null) {
-                state.embed = await Embeds.CreateAsync({ url: entry, width: 1280, height: 840, title: "OC Bot" });
-            } else {
-                Embeds.Navigate(state.embed, base + "/");
-                Embeds.Reload(state.embed);
-            }
-            Windows.Open("main");
-            // A resize makes the auxiliary window report its real size; without it every
-            // render keeps the 0x0 the first frame carried.
-            task.delay(0.5, () => Windows.Open("main", { width: 1279, height: 839 }));
-            task.delay(0.8, () => Windows.Open("main", { width: 1280, height: 840 }));
-            task.delay(1.4, () => Windows.SetTitle("main", `OC Bot ${state.width}x${state.height}`));
-        } catch (error) {
-            state.error = String(error && error.message ? error.message : error);
-        } finally {
-            state.opening = false;
-            changed.Fire();
-        }
-    }
-
     async function open() {
         if (state.opening) return;
         state.opening = true;
@@ -178,17 +110,17 @@ module.exports = plugin.defineWindow((ctx) => {
         }
     }
 
-    ctx.AddCommand({
-        id: "open-window",
-        title: "OC Bot window",
-        description: "Show the OC Bot team in its own window",
-        group: "View",
-        order: 901,
-        bind: "mod+shift+alt+o",
-        run: () => {
-            task.spawn(openWindow);
-        },
-    });
+    // Standalone window: Edge (or Chrome) in app mode, no address bar. `start` resolves
+    // the browser through Windows' App Paths, so no install path is hard-coded.
+    async function openWindow() {
+        await syncWorkspace();
+        const url = token ? `${base}/?token=${encodeURIComponent(token)}` : base + "/";
+        Process.Spawn({
+            program: "cmd.exe",
+            args: ["/c", "start", "", "msedge", "--app=" + url, "--window-size=1280,840"],
+            stderrFile: true,
+        });
+    }
 
     ctx.AddCommand({
         id: "open",
@@ -200,6 +132,18 @@ module.exports = plugin.defineWindow((ctx) => {
         requiresSession: true,
         run: () => {
             task.spawn(open);
+        },
+    });
+
+    ctx.AddCommand({
+        id: "open-window",
+        title: "OC Bot window",
+        description: "Show OC Bot in a standalone window",
+        group: "View",
+        order: 901,
+        bind: "mod+shift+alt+o",
+        run: () => {
+            task.spawn(openWindow);
         },
     });
 });
