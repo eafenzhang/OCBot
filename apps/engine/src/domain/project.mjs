@@ -1,6 +1,6 @@
 // opencode's messages are a flat content array; DS Bot's transcript wants one row per
-// text block. Tool cards, reasoning and diffs are deliberately dropped for the first
-// vertical slice: a wrong card is worse than a missing one.
+// text block and one tool card per tool call. Reasoning and diffs are still dropped:
+// a wrong card is worse than a missing one.
 
 const timeOf = (message) => Number(message?.time?.created) || Date.now()
 
@@ -39,6 +39,12 @@ export function projectMessages(messages) {
   return items
 }
 
+const toolResultContent = (state) => {
+  if (Array.isArray(state?.content) && state.content.length > 0) return state.content
+  if (typeof state?.output === 'string' && state.output !== '') return [{ type: 'text', text: state.output }]
+  return []
+}
+
 // The same history as DSH-shaped session events, which is what the follow stream carries.
 // `seq` is ours and only has to be monotonic per session.
 export function projectEvents(messages, startSeq = 0) {
@@ -49,25 +55,62 @@ export function projectEvents(messages, startSeq = 0) {
   const push = (type, data, time) => events.push({ seq: seq++, type, time, data })
 
   for (const message of messages) {
-    const text = textOf(message)
+    const time = timeOf(message)
     if (message?.type === 'user') {
       turn += 1
-      push('turn/start', { turn }, timeOf(message))
+      const text = textOf(message)
+      push('turn/start', { turn }, time)
       if (text !== '') {
         push('user/message', {
           role: 'user',
           content: [{ type: 'text', text }],
           source: { kind: 'user' },
-        }, timeOf(message))
+        }, time)
       }
       continue
     }
-    if (message?.type === 'assistant' && text !== '') {
-      push('assistant/message', {
+    if (message?.type !== 'assistant') continue
+
+    const content = Array.isArray(message.content) ? message.content : []
+    for (const block of content) {
+      if (block?.type === 'text' && typeof block.text === 'string' && block.text.trim() !== '') {
+        push('assistant/message', {
+          turn,
+          step: 0,
+          message: { role: 'assistant', content: [{ type: 'text', text: block.text }] },
+        }, time)
+        continue
+      }
+
+      if (block?.type !== 'tool') continue
+      const callId = typeof block.id === 'string' && block.id !== '' ? block.id : `tool-${seq}`
+      const name = typeof block.name === 'string' ? block.name : 'tool'
+      // A question tool's own card is the form card; showing the tool call too would
+      // duplicate it (and it often settles as an error after the form is answered).
+      if (name === 'question' || name === 'ask_user') continue
+      const state = block.state ?? {}
+      push('tool/call', {
         turn,
         step: 0,
-        message: { role: 'assistant', content: [{ type: 'text', text }] },
-      }, timeOf(message))
+        callId,
+        name,
+        arguments: state.input ?? {},
+      }, time)
+
+      if (state.status === 'completed' || state.status === 'error') {
+        const result = toolResultContent(state)
+        push('tool/result', {
+          turn,
+          step: 0,
+          callId,
+          message: {
+            source: { callId },
+            content: result,
+            isError: state.status === 'error',
+          },
+          ...(typeof state.error === 'string' && state.error !== '' ? { error: state.error } : {}),
+        }, time)
+      }
     }
   }
 

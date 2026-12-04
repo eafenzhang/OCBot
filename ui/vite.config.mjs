@@ -50,6 +50,30 @@ export default ({
             + '  </head>',
           )
       },
+      // OC Bot shows tool cards in Bot mode too. Upstream deliberately renders non-Bot
+      // tools silently there; this build-time transform removes only that gate, leaving
+      // the sources under third_party untouched.
+      transform(code, id) {
+        const file = id.replaceAll('\\', '/');
+        if (!file.endsWith('/app/ui/src/session-chat.js')) return null;
+        let out = code;
+        out = out.replace(
+          /if \(row\.kind === 'tool' && !classic\) \{\s*if \(!hasBotToolInTree\(row\.block\)\) \{\s*if \(row\.block\?\.kind === 'tool-result'\) return \[\]\s*silentTool = true\s*\}\s*\}/g,
+          '/* OC Bot: settled tools stay visible in Bot mode. */',
+        );
+        out = out.replace(
+          /if \(row\.kind === 'tool' && !classic\) \{\s*if \(!hasBotToolInTree\(row\.block\)\) \{\s*if \(row\.block\?\.kind === 'tool-result'\) continue\s*silentTool = true\s*\}\s*\}/g,
+          '/* OC Bot: settled tools stay visible in Bot mode. */',
+        );
+        // In Bot mode SessionToolRow always delegates to DS Bot's ToolCell, which draws
+        // only Bot-level tools. Use the classic ToolCallCard/GenericToolCard path so
+        // opencode's read/execute/edit calls get a card too.
+        out = out.replace(
+          "  if (!classic) {\n    const callId = row.block?.callId || row.callId || ''",
+          "  if (false) {\n    const callId = row.block?.callId || row.callId || ''",
+        );
+        return out === code ? null : { code: out, map: null };
+      },
       // Emit from the sources so the build never depends on a manual copy step.
       generateBundle() {
         this.emitFile({

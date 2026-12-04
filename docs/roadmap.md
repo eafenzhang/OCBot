@@ -33,7 +33,7 @@
 - [x] 工作目录同步：插件把 `Sessions.Routed().directory` 发给引擎，会话用 `move` 落到项目目录
 - [x] 审批：`permission.asked` → `state.work.approvals` → `approval-answer`（已在面板点击「允许一次」实测）
 - [x] 提问 / 表单：`form.created` → `state.questions` → `answer-question`（面板里点选项实测通过）
-- [ ] 工具卡片（read / execute / edit 的过程）
+- [x] 工具卡片：`tool/call` + `tool/result` 投影；构建期转换让 Bot 模式也显示（面板里看到 execute 卡片）
 - [ ] `Always allow`（opencode 的 `save` 范围）
 
 **验收**：`mod+shift+o` 打开 OC Bot 窗口，能发消息并看到流式回复。
