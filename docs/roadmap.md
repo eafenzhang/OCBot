@@ -29,6 +29,8 @@
 - [x] 真流式：订阅 opencode `/api/event` 的 `session.text.delta`，发 `assistant-stream` 帧
 - [x] 模型目录：`/api/config` → `state.models`，`update-bot` 切换 opencode session 模型
 - [x] 装进真实 Rune 插件目录（`%APPDATA%\rune-opencode\plugins\ocbot`，重启后验收信任提示）
+- [x] 引擎自托管 `opencode serve`（插件不再依赖外部 4096 实例，停掉后健康仍为 true）
+- [x] 工作目录同步：插件把 `Sessions.Routed().directory` 发给引擎，会话用 `move` 落到项目目录
 - [x] 审批：`permission.asked` → `state.work.approvals` → `approval-answer`（已在面板点击「允许一次」实测）
 - [ ] 提问 / 表单（`session.form.*`）
 - [ ] 工具卡片（read / execute / edit 的过程）
