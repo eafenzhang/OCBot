@@ -32,6 +32,7 @@ export function createApprovals({ team, opencode, log }) {
         sessionId: String(data.sessionID ?? ''),
         action: String(data.action ?? 'tool'),
         resources: Array.isArray(data.resources) ? data.resources.map(String) : [],
+        save: Array.isArray(data.save) ? data.save.map(String) : [],
         at: Number(event.created) || Date.now(),
       })
       log('info', 'permission asked', { id, sessionId: data.sessionID, action: data.action })
@@ -61,6 +62,7 @@ export function createApprovals({ team, opencode, log }) {
           sessionId: String(row.sessionID ?? sessionId),
           action: String(row.action ?? 'tool'),
           resources: Array.isArray(row.resources) ? row.resources.map(String) : [],
+          save: Array.isArray(row.save) ? row.save.map(String) : [],
           at: Date.now(),
         })
       }
@@ -75,6 +77,9 @@ export function createApprovals({ team, opencode, log }) {
       tool: entry.action,
       detail: entry.resources.length > 0 ? { text: entry.resources.join(', ') } : {},
       at: entry.at,
+      // The card offers "Always allow" only when opencode gave a save scope. The label
+      // helper knows DSH's extra-dir shape; this kind is deliberately unlabelled.
+      ...(entry.save.length > 0 ? { alwaysAllow: { kind: 'save', patterns: entry.save } } : {}),
       answerable: true,
     }))
   }
