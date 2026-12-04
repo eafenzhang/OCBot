@@ -64,7 +64,7 @@ shell
   ├─ 3. spawn ocbot-engine，传入
   │     OCBOT_OPENCODE_URL / OCBOT_OPENCODE_AUTH
   │     OCBOT_DATA_DIR / OCBOT_UI_DIR / OCBOT_TOKEN
-  │     OCBOT_PORT=0 / OCBOT_SUPERVISED=1
+  │     OCBOT_PORT=0
   ├─ 4. 读 engine stdout 的一行握手：
   │     {"type":"ready","port":51234,"pid":1234}
   ├─ 5. GET /healthz 轮询（≤15s，指数退避）
@@ -75,8 +75,8 @@ shell
 失败处理：
 
 - engine 启动超时 → 壳显示原生错误页（Rune 既有 `EngineStatus::Failed` 模式），提供重试。
-- 壳退出 → 关闭引擎 stdin；引擎在 `OCBOT_SUPERVISED=1` 下读到 EOF 即自杀，
-  避免孤儿进程（本地直接运行时该变量为空，不会误退）。
+- 壳退出 → 直接结束引擎进程；插件宿主在插件卸载时结束它。
+  不依赖 stdin EOF：插件拉起的子进程 stdin 一开始就是关闭的。
 - opencode 未就绪 → engine 仍然启动，`/healthz` 返回 `{"opencode":false}`，
   `api/bot` 返回 `bot/unavailable`；UI 进入 DS Bot 既有的断线重连态。
 - engine 崩溃 → 壳重启它（最多 3 次，指数退避），CEF 页面由 `feed` 的 `lost` 事件驱动重连。
@@ -389,7 +389,7 @@ OCBot/
 | `api/bot` DTO 形状复杂 | 兼容层工作量被低估 | 以「UI 实际调用点」为准，逐屏点亮，不做全量 |
 | opencode 版本演进 | 接口漂移 | 客户端集中在一个模块；锁定版本并记录 |
 | CEF 首次下载失败 | 首次启动不可用 | 复用 Rune 的下载/校验/重试与错误页 |
-| 两个 sidecar 的退出竞态 | 僵尸进程 | 壳负责 kill 进程组；引擎监听 stdin EOF 自杀 |
+| 两个 sidecar 的退出竞态 | 僵尸进程 | 壳负责 kill 进程组；插件宿主卸载时结束子进程 |
 
 ## 13. 验收（架构层）
 

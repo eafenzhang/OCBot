@@ -16,7 +16,7 @@
 
 ## 进程规则（P1）
 
-- detached spawn，stdin 保持打开（引擎监听 EOF 自杀）。
+- detached spawn；宿主退出时直接结束引擎进程组（不依赖 stdin EOF）。
 - stdout 只读握手行；其余输出走 stderr 日志。
 - 退出时先 kill 引擎，再 kill opencode；Windows 用 job object 防僵尸。
 - 崩溃重启最多 3 次，指数退避 1s/2s/4s。

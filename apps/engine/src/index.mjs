@@ -1,10 +1,19 @@
 // Process entry: resolve config, bind, print exactly one handshake line on stdout,
 // then never write to stdout again. The shell parses that line and polls /healthz.
 
+import { appendFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { assertConfig, loadConfig } from './config.mjs'
 import { startServer } from './http/server.mjs'
 
 const startedAt = Date.now()
+
+// Startup evidence outlives the process: stdout belongs to the supervisor and stderr
+// may be redirected to a file nobody reads. A plugin launch has no supervisor at all.
+const trace = (line) => {
+  try { appendFileSync(join(tmpdir(), 'ocbot-engine.log'), `${new Date().toISOString()} ${line}\n`) } catch { /* logging must never fail startup */ }
+}
 
 const log = (level, message, fields = {}) => {
   const line = JSON.stringify({ t: new Date().toISOString(), level, message, ...fields })
@@ -13,6 +22,7 @@ const log = (level, message, fields = {}) => {
 
 async function main() {
   const config = assertConfig(loadConfig())
+  trace(`boot pid=${process.pid} data=${config.dataDir} ui=${config.uiDir} opencode=${config.opencode.url}`)
   const app = startServer(config, { log })
   const address = await app.listen()
 
@@ -24,6 +34,7 @@ async function main() {
     ms: Date.now() - startedAt,
   }) + '\n')
 
+  trace(`ready pid=${process.pid} port=${address.port}`)
   log('info', 'engine listening', { port: address.port, ui: config.uiDir || null })
 
   const shutdown = async (signal) => {
@@ -34,14 +45,13 @@ async function main() {
 
   process.on('SIGINT', () => void shutdown('SIGINT'))
   process.on('SIGTERM', () => void shutdown('SIGTERM'))
-  if (config.supervised) {
-    // The shell closing our stdin means it is gone: do not outlive it.
-    process.stdin.on('end', () => void shutdown('stdin-eof'))
-    process.stdin.resume()
-  }
+  // No stdin-EOF suicide: a plugin-spawned child has stdin closed from the start, and
+  // an immediate EOF made the engine exit right after binding. Both hosts kill the
+  // child when they go away (the shell's supervisor, the plugin's Process handle).
 }
 
 main().catch((error) => {
+  trace(`failed pid=${process.pid} ${error?.message}`)
   log('error', 'engine failed to start', { message: error?.message })
   process.exit(1)
 })

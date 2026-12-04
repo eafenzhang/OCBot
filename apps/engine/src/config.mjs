@@ -17,9 +17,6 @@ export function loadConfig(env = process.env) {
     token: env.OCBOT_TOKEN ?? '',
     dataDir: env.OCBOT_DATA_DIR ?? '',
     uiDir: env.OCBOT_UI_DIR ?? '',
-    // Set by the shell: closing stdin means the shell is gone and we must not outlive it.
-    // Left off in local runs so a detached terminal or Start-Process does not kill us.
-    supervised: env.OCBOT_SUPERVISED === '1',
     opencode: {
       url: env.OCBOT_OPENCODE_URL ?? '',
       auth: env.OCBOT_OPENCODE_AUTH ?? '',
