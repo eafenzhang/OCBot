@@ -21,6 +21,19 @@ module.exports = plugin.defineApp((ctx) => {
     const Process = ctx.GetService("Process");
     const App = ctx.GetService("App");
 
+    // Setup probe: one line per step, so a throw between contributions is visible
+    // without the plugin console. Remove once the app half is trusted to load.
+    function probe(step) {
+        try {
+            Process.Spawn({
+                program: "cmd.exe",
+                args: ["/c", "echo " + step + " >> \"%TEMP%\\ocbot-app.log\""],
+                stderrFile: true,
+            });
+        } catch { /* probing must never fail setup */ }
+    }
+    probe("entry");
+
     const options = App.PluginOptions ? App.PluginOptions() : {};
     const port = Number(options.port) || DEFAULT_PORT;
     const dataDir = App.PluginDataDir ? App.PluginDataDir() : "";
@@ -65,6 +78,7 @@ module.exports = plugin.defineApp((ctx) => {
     }
 
     ensure();
+    probe("engine");
 
     // The standalone window lives in the app half: it is always loaded, and it owns
     // Process anyway. A plain app-menu item is easier to reach than a plugin keybind.
@@ -79,6 +93,7 @@ module.exports = plugin.defineApp((ctx) => {
         });
     }
 
+    probe("menu-before");
     ctx.AddMenubarItem({
         menu: "app",
         id: "open-window",
@@ -86,10 +101,12 @@ module.exports = plugin.defineApp((ctx) => {
         order: 900,
         run: openWindow,
     });
+    probe("menu-after");
 
     // Timers may be missing from the app sandbox: a throw here would skip every later
     // contribution, which is how the menu item went missing while the engine still ran.
     const timer = typeof setInterval === "function" ? setInterval(ensure, 10_000) : null;
+    probe(timer === null ? "timer-missing" : "timer");
 
     // Older hosts may not expose the signal; losing it only costs a clean kill.
     ctx.Disposing?.Connect?.(() => {
