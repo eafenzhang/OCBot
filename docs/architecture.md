@@ -89,6 +89,18 @@ shell
   engine 不落盘。
 - 静态资源允许匿名读取（仅同机可达）；`/api/bot*`、`/internal/*` 必须带 cookie。
 
+### 第二种宿主：Rune 插件（可选）
+
+除了自建壳，同一套 engine + UI 还可以作为 **Rune 插件** 运行：插件用 `Process.Spawn`
+启动引擎，用 `AddWindow` + `ui.embed` 显示 UI。它不需要任何 Rust 代码，适合
+P1 验证与「已安装 Rune 用户」的轻量入口。
+
+两者的边界完全一致：UI 仍然只调 `api/bot` 三接口，引擎仍然只连 opencode。
+差异只在宿主：主窗口 vs 辅助窗口、自有更新器 vs 随 Rune 升级。
+
+完整能力依据、约束与对比见 `docs/plugin-mode.md`。骨架在 `plugins/openbot/`。
+
+
 ## 4. 为什么需要兼容引擎
 
 DS Bot UI 只认三个接口，但这些接口承载的是「团队」语义，不是「会话」语义：

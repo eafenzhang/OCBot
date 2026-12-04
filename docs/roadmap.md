@@ -16,6 +16,20 @@
 **验收**：`cargo build` 通过；`bun run apps/engine/src/index.mjs` 后
 `curl :<port>/healthz` 返回 JSON；`curl -N :<port>/api/bot/feed` 能看到 `hello`。
 
+## P0.5 插件形态验证（1–2 周，可选但推荐）
+
+**目标**：不写 Rust，把真实 DS Bot UI 跑起来，验证投影层。
+
+- [x] `plugins/openbot/`：App 半边启动引擎，Window 半边用 `AddWindow` + `ui.embed`
+- [x] `scripts/install-plugin.ps1`
+- [ ] 用真实 opencode 实例跑通 `state` / `send` / `feed`
+- [ ] 记录启动耗时与隔离上下文的限制（通知、拖拽、下载）
+
+**验收**：`mod+shift+o` 打开 Open Bot 窗口，能发消息并看到流式回复。
+
+**价值**：在投入 Rust 壳之前，先把全项目风险最高的部分（opencode → DS Bot 投影）
+验证掉；插件与独立壳共用同一份引擎与 UI。
+
 ## P1 MVP 竖切（4–6 周）
 
 **一句话**：一个 Bot、一个会话，能发消息、看到流式回复、能停止、能审批。

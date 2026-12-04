@@ -27,11 +27,15 @@ apps/shell  ──►  crates/openbot-surface ──►  browser-pane (Rune)
      │
      └────────►  crates/openbot-engine-host ──►  apps/engine (进程边界)
 
-apps/engine ──►  opencode HTTP/SSE
-ui          ──►  api/bot (仅此)
+plugins/openbot ──►  apps/engine (进程边界，同一条契约)
+apps/engine     ──►  opencode HTTP/SSE
+ui              ──►  api/bot (仅此)
 ```
 
 禁止反向依赖：引擎不 import 壳，UI 不 import 引擎内部模块，crates 不 import `apps/`。
+
+**两种宿主，一份协议。** `apps/shell` 与 `plugins/openbot` 都只能通过
+`api/bot` 契约使用引擎；不允许插件形态给引擎加私有接口。
 
 ## 代码风格
 

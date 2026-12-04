@@ -1,0 +1,8 @@
+#:schema ../plugin.schema.json
+id = "openbot"
+name = "Open Bot"
+version = "0.0.0"
+contract = "1.14"
+description = "Open Bot's team UI in an auxiliary Rune window, over the local openbot-engine"
+entry = "init.js"
+app = "app.js"

@@ -38,7 +38,8 @@ apps/shell/        Rune 桌面壳（薄二进制，后续接入 opencode-rune �
 apps/engine/       openbot-engine：api/bot 兼容层 + 团队状态 + SSE
 crates/            Rust 侧胶水：引擎进程托管、CEF 表面
 ui/                DS Bot 前端的构建壳（Vite 配置、桥接垫片、品牌层）
-docs/              架构、接口映射、UI 契约、路线图、ADR
+plugins/openbot/   Rune 插件形态：辅助窗口 + 隔离 web surface，不写 Rust
+docs/              架构、接口映射、UI 契约、插件模式、路线图、ADR
 patches/           对第三方源码的补丁策略（默认不打补丁）
 scripts/           拉取源码、构建、开发脚本
 third_party/       上游源码（不提交，见 .gitignore）
@@ -50,6 +51,7 @@ third_party/       上游源码（不提交，见 .gitignore）
 pwsh scripts/fetch-third-party.ps1   # 拉取 DS-Bot 与 opencode-rune 源码到 third_party/
 pwsh scripts/bootstrap.ps1           # 检查工具链并安装依赖
 pwsh scripts/dev.ps1                 # 启动引擎（UI 构建产物存在时一并托管）
+pwsh scripts/install-plugin.ps1      # 可选：装进已安装的 OpenCode (Rune)
 cargo build -p openbot-engine-host -p openbot-surface -p openbot-shell
 ```
 
@@ -58,6 +60,7 @@ cargo build -p openbot-engine-host -p openbot-surface -p openbot-shell
 - [架构](docs/architecture.md)
 - [api/bot ↔ opencode 映射](docs/api-mapping.md)
 - [UI 契约与桥接垫片](docs/ui-contract.md)
+- [插件模式](docs/plugin-mode.md)
 - [路线图](docs/roadmap.md)
 - [ADR-0001 技术栈](docs/adr/0001-stack.md)
 
