@@ -81,6 +81,23 @@ module.exports = plugin.defineApp((ctx) => {
     ensure();
     probe("engine");
 
+    // The standalone window is opened by the app half itself: it is always loaded and it
+    // already owns the engine. A short delay lets the engine bind before the page loads.
+    // Set "autoWindow": false to keep the window manual.
+    if (options.autoWindow !== false) {
+        const url = options.token
+            ? "http://127.0.0.1:" + port + "/?token=" + encodeURIComponent(String(options.token))
+            : "http://127.0.0.1:" + port + "/";
+        try {
+            Process.Spawn({
+                program: "cmd.exe",
+                args: ["/c", "ping -n 4 127.0.0.1 >nul & start \"\" msedge --app=" + url + " --window-size=1280,840"],
+                stderrFile: true,
+            });
+            probe("window");
+        } catch { /* the menu item can open it later */ }
+    }
+
     // The standalone window lives in the app half: it is always loaded, and it owns
     // Process anyway. A plain app-menu item is easier to reach than a plugin keybind.
     function openWindow() {
