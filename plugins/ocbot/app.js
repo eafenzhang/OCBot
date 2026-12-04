@@ -65,7 +65,6 @@ module.exports = plugin.defineApp((ctx) => {
     }
 
     ensure();
-    const timer = setInterval(ensure, 10_000);
 
     // The standalone window lives in the app half: it is always loaded, and it owns
     // Process anyway. A plain app-menu item is easier to reach than a plugin keybind.
@@ -88,9 +87,13 @@ module.exports = plugin.defineApp((ctx) => {
         run: openWindow,
     });
 
+    // Timers may be missing from the app sandbox: a throw here would skip every later
+    // contribution, which is how the menu item went missing while the engine still ran.
+    const timer = typeof setInterval === "function" ? setInterval(ensure, 10_000) : null;
+
     // Older hosts may not expose the signal; losing it only costs a clean kill.
     ctx.Disposing?.Connect?.(() => {
-        clearInterval(timer);
+        if (timer !== null && typeof clearInterval === "function") clearInterval(timer);
         if (engine !== null && engine.Running()) engine.Kill();
     });
 });
