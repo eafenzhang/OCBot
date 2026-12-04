@@ -204,11 +204,36 @@ export function createRooms({ team, opencode, log, dataDir, feed }) {
       return true
     },
 
+    // One entry per user message: the range of that turn's rows, and whether it is
+    // still producing replies.
+    turns(roomId) {
+      const room = roomOf(roomId)
+      if (room === undefined) return []
+      const all = records(room.id)
+      const state = running.get(room.id)
+      const turns = []
+      for (const row of all) {
+        if (row.kind !== undefined || row.botId !== undefined) continue
+        const last = [...all].reverse().find((entry) => entry.turn === row.turn)
+        turns.push({
+          turn: row.turn,
+          text: row.text,
+          at: row.at,
+          fromSeq: row.seq,
+          toSeq: last?.seq ?? row.seq,
+          running: state !== undefined && state.turn === row.turn,
+        })
+      }
+      return turns
+    },
+
     rows(roomId, { from = 0, to = undefined } = {}) {
       const room = roomOf(roomId)
       if (room === undefined) return { rows: [], open: false, speaking: [] }
       const list = records(room.id).filter((row) => row.seq >= from && (to === undefined || row.seq <= to))
       const state = running.get(room.id)
+      const turnOfFrom = list[0]?.turn
+      const live = state !== undefined && (turnOfFrom === undefined || state.turn === turnOfFrom)
       const rows = list.map((row) => {
         if (row.kind === undefined) {
           if (row.botId === undefined) return { kind: 'user', text: row.text, time: row.at, roomSeq: row.seq }
@@ -217,7 +242,13 @@ export function createRooms({ team, opencode, log, dataDir, feed }) {
         }
         return { kind: row.kind, botId: row.botId, name: row.name, text: row.text, time: row.at, roomSeq: row.seq }
       })
-      return { rows, open: to === undefined, active: state !== undefined, speaking: state === undefined ? [] : [...state.speaking] }
+      return {
+        rows,
+        // A range with no end is the running turn; once it settles the cell stops polling.
+        open: to === undefined && live,
+        active: live,
+        speaking: live ? [...state.speaking] : [],
+      }
     },
   }
 }

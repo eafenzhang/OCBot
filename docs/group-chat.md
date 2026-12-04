@@ -202,3 +202,20 @@ Bot 模式的群聊视图不是普通会话：它从房间会话的 follow 里�
 **下一步（P1.5）**：让房间拥有一个真实会话，并在每轮把 `group_relay` 形状的调用写进该会话
 （opencode 的 `POST /session/{id}/synthetic` 可能可用），使现有群聊视图无需改动即可渲染。
 在完成前，“创建群聊”入口保持隐藏——进去只会看到空对话。
+
+### P1.5 尝试记录（同日）
+
+已实现：房间的 `api/bot/session?id=<roomId>` 会返回合成的 follow 事件——每轮一条
+`turn/start` + `user/message` + 名为 `group_relay` 的 `tool/call` 与 `tool/result`
+（结果为 `{"from":<首行 seq>}`）；`group-rows` 的 `open`/`active` 随该轮是否仍在回复变化。
+直接请求该接口可以看到完整快照。
+
+**但它没有解决问题**：打开群聊时，窗口**根本不请求** `session?id=<roomId>`（网络面板里只有
+`POST /api/bot` 与 Bot 会话的 follow），所以合成事件无处渲染，界面仍是
+「更早的消息没加载出来」。
+
+结论：Bot 模式的群聊渲染不是“缺数据”，而是**客户端只对 Bot / Agent 会话建立 follow**，
+房间要用另一条路径（或改客户端），下一步需要先定位 `main.js` / `session-chat.js` 里
+follow 的开启条件，而不是继续在后端造事件。
+
+当前状态：入口保持隐藏，后端与合成流保留（不影响其它功能），测试房间与 Bot 已清理。

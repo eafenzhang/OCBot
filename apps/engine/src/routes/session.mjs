@@ -20,6 +20,13 @@ const turnsIn = (events) =>
   ), 0)
 
 export function connectSession(req, res, { id, ctx }) {
+  // A group chat has no opencode session of its own: its turns are read from the room
+  // log and handed to the window as the same events a Session follow would carry.
+  const room = ctx.rooms?.roomOf(id)
+  if (room !== undefined) {
+    connectRoom(req, res, { id: room.id, ctx })
+    return
+  }
   const { opencode, hub } = ctx
 
   res.writeHead(200, {
@@ -234,4 +241,102 @@ export function connectSession(req, res, { id, ctx }) {
     keep = setInterval(() => { if (!closed) res.write(': keepalive\n\n') }, KEEPALIVE_MS)
     schedule()
   })
+}
+
+// The room's follow: one synthetic turn per user message, each carrying a `group_relay`
+// result that names where that round's rows start. The window's existing group cell reads
+// the result and polls `group-rows`; nothing in the client needs to know rooms are not
+// Sessions.
+function connectRoom(req, res, { id, ctx }) {
+  const { rooms } = ctx
+  res.writeHead(200, {
+    'content-type': 'text/event-stream; charset=utf-8',
+    'cache-control': 'no-store, no-transform',
+    connection: 'keep-alive',
+    'x-accel-buffering': 'no',
+  })
+  res.write(': connected\n\n')
+
+  let closed = false
+  let lastSeq = -1
+  let timer = null
+  let keep = null
+
+  const write = (type, data) => {
+    if (!closed) res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`)
+  }
+  const frame = (payload) => write('frame', payload)
+
+  const events = () => {
+    const list = []
+    let seq = 0
+    for (const turn of rooms.turns(id)) {
+      const callId = `relay-${id}-${turn.turn}`
+      list.push({ seq: seq++, type: 'turn/start', time: turn.at, data: { turn: turn.turn } })
+      list.push({
+        seq: seq++,
+        type: 'user/message',
+        time: turn.at,
+        data: { role: 'user', content: [{ type: 'text', text: turn.text }], source: { kind: 'user' } },
+      })
+      list.push({
+        seq: seq++,
+        type: 'tool/call',
+        time: turn.at,
+        data: { turn: turn.turn, step: 0, callId, name: 'group_relay', arguments: {} },
+      })
+      list.push({
+        seq: seq++,
+        type: 'tool/result',
+        time: turn.at,
+        data: {
+          turn: turn.turn,
+          step: 0,
+          callId,
+          message: { source: { callId }, content: [{ type: 'text', text: JSON.stringify({ from: turn.fromSeq }) }] },
+        },
+      })
+    }
+    return list
+  }
+
+  const snapshot = () => {
+    const list = events()
+    lastSeq = list.at(-1)?.seq ?? -1
+    frame({
+      type: 'snapshot',
+      header: { id },
+      cursor: lastSeq,
+      records: list.map((event) => ({ event })),
+      hasMore: false,
+      projections: null,
+      assistantStream: { revision: 0 },
+    })
+  }
+
+  const poll = () => {
+    const list = events()
+    for (const event of list) if (event.seq > lastSeq) frame({ type: 'event', event })
+    lastSeq = Math.max(lastSeq, list.at(-1)?.seq ?? -1)
+  }
+
+  const schedule = () => {
+    if (closed) return
+    timer = setTimeout(() => { poll(); schedule() }, 1000)
+  }
+
+  const close = () => {
+    if (closed) return
+    closed = true
+    if (timer !== null) clearTimeout(timer)
+    if (keep !== null) clearInterval(keep)
+    res.end()
+  }
+
+  req.on('close', close)
+  res.on('error', close)
+
+  snapshot()
+  keep = setInterval(() => { if (!closed) res.write(': keepalive\n\n') }, 25_000)
+  schedule()
 }
