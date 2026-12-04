@@ -45,6 +45,33 @@ const toolResultContent = (state) => {
   return []
 }
 
+// A user message's files, as DS Bot's transcript expects them: an attachment with a name,
+// a size, and — for a small image — a data URL so the bubble shows a thumbnail without a
+// second round trip. Larger images keep the name only; the message itself still reaches
+// the model, because the bytes were already read by opencode when the prompt was sent.
+const PREVIEW_LIMIT = 2 * 1024 * 1024
+
+function attachmentBlock(messageId, index, file) {
+  if (file === null || typeof file !== 'object') return undefined
+  const data = typeof file.data === 'string' ? file.data : ''
+  const mime = typeof file.mime === 'string' && file.mime !== '' ? file.mime : 'application/octet-stream'
+  const bytes = data === '' ? undefined : Math.floor((data.length * 3) / 4)
+  const isImage = mime.startsWith('image/')
+  const preview = isImage && data !== '' && bytes !== undefined && bytes <= PREVIEW_LIMIT
+    ? `data:${mime};base64,${data}`
+    : undefined
+  return {
+    type: isImage ? 'image' : 'file',
+    attachment: {
+      attachmentId: `${messageId}:${index}`,
+      name: typeof file.name === 'string' && file.name !== '' ? file.name : (isImage ? 'image' : 'file'),
+      mediaType: mime,
+      ...(bytes === undefined ? {} : { bytes }),
+      ...(preview === undefined ? {} : { previewUrl: preview }),
+    },
+  }
+}
+
 // The same history as DSH-shaped session events, which is what the follow stream carries.
 // `seq` is ours and only has to be monotonic per session.
 //
@@ -66,10 +93,16 @@ export function projectEvents(messages, startSeq = 0, numbering) {
       turn = numbering ? numbering.turn(message, turn + 1) : turn + 1
       const text = textOf(message)
       push(`${message.id}:turn`, 'turn/start', { turn }, time)
-      if (text !== '') {
+      const content = []
+      if (text !== '') content.push({ type: 'text', text })
+      for (const [index, file] of (Array.isArray(message.files) ? message.files : []).entries()) {
+        const block = attachmentBlock(message.id, index, file)
+        if (block !== undefined) content.push(block)
+      }
+      if (content.length > 0) {
         push(`${message.id}:text`, 'user/message', {
           role: 'user',
-          content: [{ type: 'text', text }],
+          content,
           source: { kind: 'user' },
         }, time)
       }

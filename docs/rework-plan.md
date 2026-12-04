@@ -10,9 +10,13 @@
 | S0 护栏 | ✅ | `ui/features.json`、`ui/ocbot-features.mjs`、`scripts/check-ui.ps1`；引擎 `bot/unsupported` |
 | S1 删除 | ✅ | 设置导航 13 → 8 项；chunk 133 → 123；10 个页面模块不再产出 |
 | S2 正确性 | ✅ | 历史改为「全量打开 + 最新页轮询」，串流序号稳定；错误分级实装 |
-| S3 日常 | 待开始 | |
+| S3 日常 | 进行中 | 附件已完成并实测；Provider 设置、推理强度、用量待做 |
 | S4 结构性 | 待开始 | |
 | S5 打包 | 待开始 | |
+
+S3a 实测：图片与文本文件都能作为附件发送，模型能读到内容（图片答对颜色、文件答对内容）；
+消息气泡显示缩略图与文件卡。错误映射改为 4xx → `bot/invalid`，并在启动器下把引擎日志写到
+`%APPDATA%\OCBot\engine.log`。
 
 S2 实测：377 事件的长会话两次快照序号完全一致；滑动窗口（400 消息模拟）旧序号不变、新事件续号；
 杀掉 opencode 后 `state` 返回 `bot/unavailable`，健康检查 `opencode:false`。

@@ -75,6 +75,8 @@ fn start_engine(engine: &PathBuf, data_dir: &PathBuf, ui_dir: &PathBuf) -> std::
         .env("OCBOT_DATA_DIR", data_dir)
         .env("OCBOT_UI_DIR", ui_dir)
         .env("OCBOT_IDLE_EXIT_SECONDS", "900")
+        // No terminal in this launch shape; keep the engine's log lines on disk.
+        .env("OCBOT_LOG_FILE", data_dir.join("engine.log"))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());

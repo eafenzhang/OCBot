@@ -1,7 +1,7 @@
 // Process entry: resolve config, bind, print exactly one handshake line on stdout,
 // then never write to stdout again. The shell parses that line and polls /healthz.
 
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assertConfig, loadConfig } from './config.mjs'
@@ -16,9 +16,21 @@ const trace = (line) => {
   try { appendFileSync(join(tmpdir(), 'ocbot-engine.log'), `${new Date().toISOString()} ${line}\n`) } catch { /* logging must never fail startup */ }
 }
 
+// A launcher-started engine has no terminal: stderr goes nowhere. OCBOT_LOG_FILE keeps
+// the same lines on disk, capped at startup so a long-running install cannot fill it.
+const logFile = process.env.OCBOT_LOG_FILE ?? ''
+if (logFile !== '') {
+  try {
+    if (statSync(logFile).size > 5 * 1024 * 1024) rmSync(logFile, { force: true })
+  } catch { /* no file yet */ }
+}
+
 const log = (level, message, fields = {}) => {
   const line = JSON.stringify({ t: new Date().toISOString(), level, message, ...fields })
   process.stderr.write(line + '\n')
+  if (logFile !== '') {
+    try { appendFileSync(logFile, line + '\n') } catch { /* logging must never fail a request */ }
+  }
 }
 
 async function main() {

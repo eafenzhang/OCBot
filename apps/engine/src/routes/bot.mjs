@@ -26,11 +26,11 @@ export const MVP_ENDPOINTS = new Set([
   'state', 'chat', 'earlier', 'send', 'stop-chat', 'models', 'efforts',
   'approval-answer', 'answer-question', 'dismiss-question', 'new-part',
   'create-bot', 'update-bot', 'delete-bot', 'create-room', 'room-chat',
-  'stage-image', 'folder-list', 'notices',
+  'stage-image', 'stage-file', 'file-text', 'folder-list', 'notices',
 ])
 
 export function createHandlers(ctx) {
-  const { team, opencode, catalog, approvals, forms } = ctx
+  const { team, opencode, catalog, approvals, forms, staged } = ctx
 
   const resolveBot = (id) => {
     if (typeof id === 'string' && id !== '') {
@@ -135,11 +135,26 @@ export function createHandlers(ctx) {
         : bot?.sessionId
       const text = typeof body.text === 'string' ? body.text.trim() : ''
       if (!sessionId) return fail('No session to send to', 'bot/not-found')
-      if (text === '') return fail('Nothing to send', 'bot/invalid')
+      const hasAttachments = (Array.isArray(body.images) && body.images.length > 0)
+        || (Array.isArray(body.files) && body.files.length > 0)
+      if (text === '' && !hasAttachments) return fail('Nothing to send', 'bot/invalid')
+
+      // Attachments arrive as staged ids (see domain/staged.mjs); opencode wants file
+      // URIs on the prompt, so resolve them now and release them once it accepts.
+      const imageIds = Array.isArray(body.images) ? body.images.map(String) : []
+      const fileIds = Array.isArray(body.files) ? body.files.map(String) : []
+      const attached = []
+      for (const id of [...imageIds, ...fileIds]) {
+        const entry = staged.get(id)
+        if (entry === undefined) return fail('A file did not arrive. Send it again.', 'bot/stale')
+        attached.push(entry)
+      }
 
       const prompt = { text }
+      if (attached.length > 0) prompt.files = attached.map((entry) => staged.promptFile(entry))
       if (typeof body.requestId === 'string' && body.requestId !== '') prompt.id = body.requestId
       const answer = await opencode.prompt(sessionId, prompt)
+      for (const entry of attached) void staged.release(entry.id)
       return { sessionId, messageId: answer?.data?.id ?? null }
     }],
 
@@ -186,6 +201,37 @@ export function createHandlers(ctx) {
     }],
     ['efforts', async () => ({ efforts: [] })],
     ['notices', async () => ({ notices: [] })],
+
+    ['stage-image', async (body) => {
+      const entry = await staged.stageImage({
+        data: body.data,
+        mediaType: typeof body.mediaType === 'string' ? body.mediaType : '',
+        name: typeof body.name === 'string' ? body.name : '',
+      })
+      if (entry === undefined) return fail('This is not an image OC Bot can send', 'bot/invalid')
+      return { id: entry.id }
+    }],
+
+    ['stage-file', async (body) => {
+      const name = typeof body.name === 'string' ? body.name : ''
+      if (name.trim() === '' || typeof body.data !== 'string') {
+        return fail('This is not a file OC Bot can send', 'bot/invalid')
+      }
+      const entry = await staged.stageFile({
+        data: body.data,
+        mediaType: typeof body.mediaType === 'string' ? body.mediaType : '',
+        name,
+      })
+      if (entry === undefined) return fail('This file is too large to send (max 16 MB)', 'bot/refused')
+      return { id: entry.id }
+    }],
+
+    ['file-text', async (body) => {
+      const id = typeof body.file?.attachmentId === 'string' ? body.file.attachmentId : ''
+      const read = await staged.text(id)
+      if (read === undefined) return fail('This file cannot be read here', 'bot/unavailable')
+      return read
+    }],
 
     ['create-bot', async (body) => {
       const bot = await team.createBot(body)
@@ -263,7 +309,14 @@ export async function handleBot({ endpoint, payload }, ctx) {
       return { ok: true, value }
     } catch (error) {
       ctx.log('error', 'endpoint failed', { endpoint, message: error?.message, code: error?.code })
-      if (error?.code === 'opencode/http' || error?.code === 'opencode/network') {
+      if (error?.code === 'opencode/network') return fail('opencode is unavailable', 'bot/unavailable')
+      if (error?.code === 'opencode/http') {
+        // A rejected request is the caller's problem (a bad file, a missing model), not an
+        // outage; only 5xx means opencode itself is in trouble.
+        const status = Number(error?.status ?? 0)
+        if (status >= 400 && status < 500) {
+          return fail(String(error?.detail ?? '').slice(0, 400) || error.message, 'bot/invalid')
+        }
         return fail('opencode is unavailable', 'bot/unavailable')
       }
       if (error?.code === 'bot/not-found') return fail(error.message, 'bot/not-found')
