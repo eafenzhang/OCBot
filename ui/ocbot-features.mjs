@@ -56,7 +56,6 @@ export function ocbotFeatures({ featuresPath }) {
         // Group chats and a DSH agent have no host here; their menu entries would open
         // flows that answer bot/not-implemented.
         out = dropLines(code, [
-          "options.push({ key: 'group'",
           "options.push({ key: 'agent'",
         ], file, missing)
       } else if (file.endsWith('/ds-bot/src/client/sidebar.js')) {

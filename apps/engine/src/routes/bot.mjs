@@ -307,12 +307,15 @@ export function createHandlers(ctx) {
 
     ['delete-room', async (body) => ({ deleted: rooms.remove(String(body.id ?? body.roomId ?? '')) })],
 
+    // The group transcript reads through room-chat; posting goes through send (which
+    // accepts a room id). Items are the same rows group-rows returns.
     ['room-chat', async (body) => {
       const room = rooms.roomOf(body.roomId ?? body.id)
       if (room === undefined) return fail('Unknown group chat', 'bot/not-found')
-      const text = String(body.text ?? '').trim()
-      if (text === '') return fail('Nothing to send', 'bot/invalid')
-      return rooms.start(room.id, text)
+      if (typeof body.text === 'string' && body.text.trim() !== '') {
+        rooms.start(room.id, body.text.trim())
+      }
+      return { items: rooms.rows(room.id, {}).rows, cursor: null }
     }],
 
     ['group-rows', async (body) => rooms.rows(body.roomId ?? body.id, {

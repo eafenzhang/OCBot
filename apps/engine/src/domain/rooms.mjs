@@ -53,7 +53,8 @@ export function createRooms({ team, opencode, log, dataDir, feed }) {
     } catch (error) {
       log('warn', 'room log write failed', { roomId, message: error?.message })
     }
-    feed.emit('live', { key: 'room-' + roomId + '-' + entry.seq })
+    // The group transcript reloads on a `room` feed event, not on a roster change.
+    feed.emit('room', { roomId, seq: entry.seq })
     return entry
   }
 
@@ -113,7 +114,7 @@ export function createRooms({ team, opencode, log, dataDir, feed }) {
         const bot = team.bot(botId)
         if (bot === undefined) continue
         state.speaking.add(botId)
-        feed.emit('live', { key: 'room-' + room.id + '-speaking' })
+        feed.emit('room', { roomId: room.id })
         try {
           const reply = await answer(bot, room, state.turn, text)
           append(room.id, { turn: state.turn, botId, name: bot.name, color: bot.color, text: reply })
@@ -125,7 +126,7 @@ export function createRooms({ team, opencode, log, dataDir, feed }) {
       }
     } finally {
       running.delete(room.id)
-      feed.emit('live', { key: 'room-' + room.id + '-done' })
+      feed.emit('room', { roomId: room.id })
     }
   }
 
@@ -235,12 +236,23 @@ export function createRooms({ team, opencode, log, dataDir, feed }) {
       const turnOfFrom = list[0]?.turn
       const live = state !== undefined && (turnOfFrom === undefined || state.turn === turnOfFrom)
       const rows = list.map((row) => {
+        // The transcript maps `kind: 'bot'` to a member post; without it a reply has no
+        // row at all.
         if (row.kind === undefined) {
-          if (row.botId === undefined) return { kind: 'user', text: row.text, time: row.at, roomSeq: row.seq }
+          if (row.botId === undefined) return { id: row.seq, kind: 'user', text: row.text, time: row.at, roomSeq: row.seq }
           const bot = team.bot(row.botId)
-          return { botId: row.botId, name: bot?.name ?? row.name, color: bot?.color, text: row.text, time: row.at, roomSeq: row.seq }
+          return {
+            id: row.seq,
+            kind: 'bot',
+            botId: row.botId,
+            name: bot?.name ?? row.name,
+            color: bot?.color,
+            text: row.text,
+            time: row.at,
+            roomSeq: row.seq,
+          }
         }
-        return { kind: row.kind, botId: row.botId, name: row.name, text: row.text, time: row.at, roomSeq: row.seq }
+        return { id: row.seq, kind: 'event', event: row.kind, botId: row.botId, name: row.name, text: row.text, time: row.at, roomSeq: row.seq }
       })
       return {
         rows,
