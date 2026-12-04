@@ -66,6 +66,7 @@ cargo build -p ocbot-engine-host -p ocbot-surface -p ocbot-shell
 - [插件模式](docs/plugin-mode.md)
 - [打包与分发](docs/packaging.md)
 - [更新](docs/updates.md)
+- [现状与已知问题](docs/status.md)
 - [路线图](docs/roadmap.md)
 - [ADR-0001 技术栈](docs/adr/0001-stack.md)
 

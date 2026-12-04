@@ -1,0 +1,71 @@
+# 现状（2026-12-05）
+
+> 给接手的人：这份文件是“现在能做什么、还差什么”的唯一入口。
+> 设计与取舍见 [rework-plan.md](rework-plan.md)、[group-chat.md](group-chat.md)、[updates.md](updates.md)。
+
+## 已交付
+
+### 壳与分发
+
+- 独立程序 `OCBot.exe`：启动引擎 → 等端口 → 开 Edge app 窗口 → 退出；引擎 900 秒无请求自退
+- 完整版 143 MB / 精简版 28 MB；Inno 安装包、zip、版本化 release + 签名清单
+- 更新：启动器后台检查 + 下载 + sha256 校验 + 暂存；关于页「检查更新」；`apply-update.ps1` 显式替换
+- 插件形态（Rune）保留，端口 47831 / 数据独立
+
+### 引擎（opencode ↔ DS Bot 契约）
+
+- 会话：`state` `chat` `send` `stop-chat` `earlier`（跨 part 翻页）
+- 历史：全量打开 + 最新页轮询，序号稳定（长会话不再冻结）
+- 流式：SSE follow、断线重连、错误分级（`bot/unsupported` / `unavailable` / `stale`）
+- 审批与提问：`permission.asked` → 审批卡；`form.created` → 问题卡
+- 附件：`stage-image` `stage-file` `file-text`；图片带预览、文件带卡片
+- 模型：`providers` 列表、`provider-key` 保存（opencode credential）、`efforts` 推理强度并落到 model variant
+- 工作区：`workspace-list` `workspace-read` `workspace-watch`（路径逃逸被拒）
+- 群聊：创建/删除、`everyone` 模式、`admin` 模式 + `@点名`、实时追加、群记录持久化
+
+### 界面（构建期裁剪 third_party，不改进源码）
+
+- 设置 6 组：概览 / 通用 / 外观 / 模型 / 团队 / 关于 OC Bot
+- 移除不可用入口：连接器 / IM / 手机 / API / 密钥 / 本地 Agent / 能力 / 遥测 / 更新器 /
+  用量 / 插件 / 群设置页；新建菜单移除 DSH Agent；创建 Bot 隐藏本地 Agent、预设、头像库
+- 品牌统一为 OC Bot；关于页注入更新行
+
+## 已知问题
+
+| 问题 | 影响 | 位置 |
+| --- | --- | --- |
+| 群聊从输入框发送时乐观气泡不消失 | 短暂出现两条、一条停在“发送中…”，重开即恢复 | 客户端主动消息匹配 |
+| 群聊 P3 未做 | 没有群待办、群搜索、管理员未点名提示 | `group-chat.md` |
+| 终端未做 | 右栏终端页无数据 | 需 PTY + 右栏入口设计 |
+| 用量台账未做 | 无 token/花费统计 | 需按小时账本 |
+| 子会话视图未做 | 子 agent 过程只在工具卡里可见 | classic UI 依赖 |
+| 更新只支持整包 | 无增量、无签名以外的校验 | `updates.md` |
+
+## 验证方式
+
+```powershell
+# 构建
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1 -Slim
+# 安装包
+iscc packaging\ocbot.iss ; iscc /DSlim=1 packaging\ocbot.iss
+# 冒烟（旁路端口，自动清理）
+powershell -ExecutionPolicy Bypass -File scripts\smoke.ps1
+# 发版
+powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -BaseUrl https://example.com/ocbot -SignKey keys\update-key.pem
+```
+
+手动验收要点：
+
+1. 启动后能发消息、看到流式回复、工具卡、审批
+2. 拖一张图 → 气泡显示缩略图 → 模型能描述它
+3. 设置 → 模型：能看到 Provider 与模型数
+4. 详情面板：思考强度滑杆能改，`state.bots[0].effort` 跟随
+5. 新建 → 新建群聊：选管理员与成员；普通消息只有管理员回，`@成员` 只叫该成员
+
+## 建议的后续顺序
+
+1. 群聊 P3（待办、搜索、管理员未点名提示）—— 与现有后端一致，风险低
+2. 修乐观气泡 —— 需要读客户端 `useRoomChat` 的匹配逻辑
+3. 终端 —— 先定右栏入口，再谈 PTY
+4. 用量台账 —— 需要单独设计数据来源与保留期
