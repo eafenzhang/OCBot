@@ -67,6 +67,27 @@ module.exports = plugin.defineApp((ctx) => {
     ensure();
     const timer = setInterval(ensure, 10_000);
 
+    // The standalone window lives in the app half: it is always loaded, and it owns
+    // Process anyway. A plain app-menu item is easier to reach than a plugin keybind.
+    function openWindow() {
+        const url = port && options.token
+            ? "http://127.0.0.1:" + port + "/?token=" + encodeURIComponent(String(options.token))
+            : "http://127.0.0.1:" + port + "/";
+        Process.Spawn({
+            program: "cmd.exe",
+            args: ["/c", "start", "", "msedge", "--app=" + url, "--window-size=1280,840"],
+            stderrFile: true,
+        });
+    }
+
+    ctx.AddMenubarItem({
+        menu: "app",
+        id: "open-window",
+        label: "OC Bot Window",
+        order: 900,
+        run: openWindow,
+    });
+
     // Older hosts may not expose the signal; losing it only costs a clean kill.
     ctx.Disposing?.Connect?.(() => {
         clearInterval(timer);
