@@ -8,6 +8,7 @@ import { connectSession } from '../routes/session.mjs'
 import { serveStatic } from '../routes/static.mjs'
 import { createOpencodeClient } from '../opencode/client.mjs'
 import { createHub } from '../opencode/hub.mjs'
+import { createCatalog } from '../domain/catalog.mjs'
 import { createTeam } from '../domain/team.mjs'
 import { fail, sendJson, sendText } from './envelope.mjs'
 
@@ -18,9 +19,10 @@ export function startServer(config, { log }) {
   const feed = createFeed()
   const opencode = createOpencodeClient(config.opencode)
   const hub = createHub({ opencode, log })
+  const catalog = createCatalog({ opencode, log })
   const team = createTeam({ dataDir: config.dataDir, opencode, log })
-  const handlers = createHandlers({ team, opencode, log, feed })
-  const ctx = { config, log, feed, opencode, hub, team, handlers }
+  const handlers = createHandlers({ team, opencode, catalog, log, feed })
+  const ctx = { config, log, feed, opencode, hub, catalog, team, handlers }
   const authEnabled = config.token !== ''
 
   const server = createServer((req, res) => {

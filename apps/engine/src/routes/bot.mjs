@@ -16,7 +16,7 @@ export const MVP_ENDPOINTS = new Set([
 ])
 
 export function createHandlers(ctx) {
-  const { team, opencode } = ctx
+  const { team, opencode, catalog } = ctx
 
   const resolveBot = (id) => {
     if (typeof id === 'string' && id !== '') {
@@ -34,6 +34,8 @@ export function createHandlers(ctx) {
   async function mainModel() {
     const main = team.main()
     if (!main) return undefined
+    // A model the user picked in the UI wins over whatever the session last used.
+    if (typeof main.model === 'string' && main.model !== '') return main.model
     const session = await opencode.getSession(main.sessionId).catch(() => undefined)
     if (session?.model) return session.model
     const page = await opencode.listMessages(main.sessionId, '?limit=20&order=desc').catch(() => undefined)
@@ -43,7 +45,7 @@ export function createHandlers(ctx) {
   const handlers = new Map([
     ['state', async () => {
       await team.ensure()
-      return buildState(team, { model: await mainModel() })
+      return buildState(team, { model: await mainModel(), models: await catalog.list() })
     }],
 
     ['chat', async (body) => {
@@ -102,9 +104,26 @@ export function createHandlers(ctx) {
     }],
 
     ['update-bot', async (body) => {
-      const bot = await team.updateBot(String(body.botId ?? ''), body.patch ?? body)
-      if (!bot) return fail('Unknown Bot', 'bot/not-found')
-      return botView(bot, undefined)
+      const patch = body.patch ?? body
+      const existing = team.bot(String(body.botId ?? ''))
+      if (!existing) return fail('Unknown Bot', 'bot/not-found')
+
+      if (typeof patch.model === 'string') {
+        const slash = patch.model.indexOf('/')
+        if (slash > 0) {
+          // Switching is a session property in opencode, not just a saved string.
+          await opencode.switchModel(existing.sessionId, {
+            providerID: patch.model.slice(0, slash),
+            modelID: patch.model.slice(slash + 1),
+          }).catch((error) => {
+            ctx.log('warn', 'model switch failed', { message: error?.message, model: patch.model })
+          })
+        }
+        existing.model = patch.model
+      }
+
+      const bot = await team.updateBot(existing.id, patch)
+      return botView(bot, patch.model ?? bot.model)
     }],
 
     ['delete-bot', async (body) => {

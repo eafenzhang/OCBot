@@ -45,7 +45,8 @@ module.exports = plugin.defineApp((ctx) => {
             ? {
                   program: String(options.runtime || "bun"),
                   args: [String(options.engineEntry)],
-                  cwd: String(options.engineCwd || ""),
+                  // An empty cwd is not a folder; leave it to the host.
+                  ...(options.engineCwd ? { cwd: String(options.engineCwd) } : {}),
               }
             : {
                   program: String(options.enginePath || DEFAULT_ENGINE),
@@ -66,7 +67,8 @@ module.exports = plugin.defineApp((ctx) => {
     ensure();
     const timer = setInterval(ensure, 10_000);
 
-    ctx.Disposing.Connect(() => {
+    // Older hosts may not expose the signal; losing it only costs a clean kill.
+    ctx.Disposing?.Connect?.(() => {
         clearInterval(timer);
         if (engine !== null && engine.Running()) engine.Kill();
     });

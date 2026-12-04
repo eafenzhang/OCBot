@@ -27,8 +27,9 @@
 - [x] 在浏览器中验证：真实会话历史、用户气泡、Bot 回复都能渲染
 - [x] 修掉历史重复渲染（`earlier` 不再返回全量历史）
 - [x] 真流式：订阅 opencode `/api/event` 的 `session.text.delta`，发 `assistant-stream` 帧
-- [ ] 审批 / 提问 / 模型目录 / 附件
-- [ ] 装进真实 Rune 插件目录并验收
+- [x] 模型目录：`/api/config` → `state.models`，`update-bot` 切换 opencode session 模型
+- [x] 装进真实 Rune 插件目录（`%APPDATA%\rune-opencode\plugins\openbot`，重启后验收信任提示）
+- [ ] 审批 / 提问 / 附件
 
 **验收**：`mod+shift+o` 打开 Open Bot 窗口，能发消息并看到流式回复。
 

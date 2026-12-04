@@ -8,21 +8,29 @@ const PROVIDER_NAMES = {
 }
 
 export function modelRefOf(model) {
+  if (typeof model === 'string' && model.includes('/')) return model
   if (!model || typeof model.id !== 'string' || typeof model.providerID !== 'string') return undefined
   return `${model.providerID}/${model.id}`
 }
 
-export function modelsOf(model) {
-  const ref = modelRefOf(model)
-  if (!ref) return []
-  return [{
+export function modelEntry(ref, name) {
+  if (typeof ref !== 'string' || !ref.includes('/')) return undefined
+  const slash = ref.indexOf('/')
+  const provider = ref.slice(0, slash)
+  const id = ref.slice(slash + 1)
+  return {
     ref,
-    provider: model.providerID,
-    providerName: PROVIDER_NAMES[model.providerID] ?? model.providerID,
-    name: model.id,
-    model: model.id,
+    provider,
+    providerName: PROVIDER_NAMES[provider] ?? provider,
+    name: name ?? id,
+    model: id,
     needsKey: false,
-  }]
+  }
+}
+
+export function modelsOf(model) {
+  const entry = modelEntry(modelRefOf(model))
+  return entry === undefined ? [] : [entry]
 }
 
 export function botView(bot, model) {
@@ -42,10 +50,19 @@ export function botView(bot, model) {
   }
 }
 
-export function buildState(team, { model } = {}) {
+export function buildState(team, { model, models = [] } = {}) {
   const ref = modelRefOf(model)
-  const bots = team.state.bots.map((bot) => botView(bot, ref))
+  const bots = team.state.bots.map((bot) => botView(bot, ref ?? bot.model))
   const main = team.main()
+
+  // A model the session ran on but the catalog no longer offers still has to appear,
+  // or the picker shows nothing selected.
+  const list = [...models]
+  if (ref !== undefined && !list.some((entry) => entry.ref === ref)) {
+    const fallback = modelEntry(ref)
+    if (fallback !== undefined) list.unshift(fallback)
+  }
+
   return {
     revision: team.revision,
     modelsKey: ref ?? 'none',
@@ -59,7 +76,7 @@ export function buildState(team, { model } = {}) {
     // The sidebar indexes these directly; an absent map is a crash, not a default.
     exchangeTurns: {},
     botTails: {},
-    models: modelsOf(model),
+    models: list,
     prefs: team.state.prefs ?? {},
   }
 }

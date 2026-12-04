@@ -46,6 +46,10 @@ export function createOpencodeClient({ url, auth }) {
     prompt: (id, body, signal) =>
       request(`/session/${encodeURIComponent(id)}/prompt`, { method: 'POST', body, signal }),
     interrupt: (id) => request(`/session/${encodeURIComponent(id)}/interrupt`, { method: 'POST' }),
+    switchModel: (id, { providerID, modelID, variant }) => request(`/session/${encodeURIComponent(id)}/model`, {
+      method: 'POST',
+      body: { model: { providerID, id: modelID, ...(variant ? { variant } : {}) } },
+    }),
     providers: () => request('/config/providers'),
     events: (signal) => fetch(`${base}/event`, {
       headers: { accept: 'text/event-stream', ...(auth ? { authorization: auth } : {}) },
