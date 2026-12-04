@@ -10,9 +10,13 @@
 | S0 护栏 | ✅ | `ui/features.json`、`ui/ocbot-features.mjs`、`scripts/check-ui.ps1`；引擎 `bot/unsupported` |
 | S1 删除 | ✅ | 设置导航 13 → 8 项；chunk 133 → 123；10 个页面模块不再产出 |
 | S2 正确性 | ✅ | 历史改为「全量打开 + 最新页轮询」，串流序号稳定；错误分级实装 |
-| S3 日常 | 进行中 | 附件已完成并实测；Provider 设置、推理强度、用量待做 |
+| S3 日常 | ✅（用量除外） | 附件、Provider 列表与 Key、推理强度已完成；用量页面暂时移除 |
 | S4 结构性 | 待开始 | |
 | S5 打包 | 待开始 | |
+
+S3b 实测：设置 → 模型 显示 `OpenCode Go · 1 个模型`；`efforts` 返回 `[low, medium, high]`，
+`update-bot { effort }` 持久化并切换 opencode 的 model variant。
+用量页已从导航移除：opencode 没有现成的按小时台账，需要单独设计（见下方剩余项）。
 
 S3a 实测：图片与文本文件都能作为附件发送，模型能读到内容（图片答对颜色、文件答对内容）；
 消息气泡显示缩略图与文件卡。错误映射改为 4xx → `bot/invalid`，并在启动器下把引擎日志写到
@@ -192,7 +196,8 @@ Get-ChildItem ui\dist\assets -Filter '*secret*','*connector*','*im-page*' -Error
 3. **Provider**：`providers` `provider-*` → opencode 的 provider/credential，
    支持保存、删除、模型列表刷新；
 4. **推理强度**：`efforts` `thinking` `presets` → session `variant`；
-5. **用量**：`usage` `usage-summary` `run-stats` → session stats + token 统计。
+5. **用量**：暂缓。`usage` 需要一份按小时的 token/花费台账，opencode 只提供单会话统计，
+   页面已先移除，避免死入口。
 
 **验收**：拖一张图能进会话并被模型读到；填一个自定义 provider 的 key 能立即用；
 设置里能看到本轮与累计 token；切换推理强度后下一轮生效。

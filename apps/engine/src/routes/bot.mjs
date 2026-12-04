@@ -5,7 +5,7 @@
 import { dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 import { NOT_IMPLEMENTED, UNSUPPORTED, fail } from '../http/envelope.mjs'
-import { botView, buildState, modelRefOf } from '../domain/state.mjs'
+import { botView, buildState, effortList, modelRefOf } from '../domain/state.mjs'
 
 // DS Bot's own services: secrets, connectors, mail, phone pairing, IM bridges, its open
 // API, capability approvals, telemetry, its updater, and local-agent hosting (opencode is
@@ -27,6 +27,7 @@ export const MVP_ENDPOINTS = new Set([
   'approval-answer', 'answer-question', 'dismiss-question', 'new-part',
   'create-bot', 'update-bot', 'delete-bot', 'create-room', 'room-chat',
   'stage-image', 'stage-file', 'file-text', 'folder-list', 'notices',
+  'providers', 'provider-detail', 'provider-save', 'provider-key', 'provider-remove',
 ])
 
 export function createHandlers(ctx) {
@@ -45,6 +46,77 @@ export function createHandlers(ctx) {
     return team.main()
   }
 
+  // Providers are opencode's configured providers (its /config documents) plus the
+  // credential store. DS Bot's page wants them flat, with each model's ref and a key
+  // state; those documents are the only honest source on this host.
+  const configDocs = async () => {
+    const raw = await opencode.request('/config').catch(() => [])
+    return Array.isArray(raw) ? raw : (raw?.data ?? [])
+  }
+
+  const chatModelsOf = (id, provider) => Object.entries(provider?.models ?? {})
+    .filter(([, model]) => model?.disabled !== true)
+    .filter(([, model]) => model?.type === undefined || model.type === 'text' || model.type === 'chat')
+    .map(([modelId, model]) => ({ id: modelId, ref: id + '/' + modelId, name: model?.name ?? modelId }))
+
+  async function providersView() {
+    const documents = await configDocs()
+    const byProvider = new Map()
+    for (const document of documents) {
+      for (const [id, provider] of Object.entries(document?.info?.providers ?? {})) {
+        const models = chatModelsOf(id, provider)
+        if (models.length === 0) continue
+        const known = byProvider.get(id)
+        if (known !== undefined) {
+          const seen = new Set(known.models.map((model) => model.id))
+          known.models.push(...models.filter((model) => !seen.has(model.id)))
+          continue
+        }
+        // opencode only lists a provider it can serve, so the presence of models is the
+        // proof that it is authorised (a stored key, an account, or the environment).
+        // The key form still lets a different key be entered for providers that take one.
+        byProvider.set(id, {
+          id,
+          name: provider?.name ?? id,
+          models,
+          key: { configured: true },
+        })
+      }
+    }
+    const providers = [...byProvider.values()].sort((a, b) => a.name.localeCompare(b.name))
+    // Adding or editing an endpoint is not wired to opencode's config yet; the page lists
+    // what exists and lets a key be entered.
+    return { available: true, providers, addable: [], protocols: [] }
+  }
+
+  async function credentialEntries() {
+    const raw = await opencode.request('/credential').catch(() => [])
+    return Array.isArray(raw) ? raw : (raw?.data ?? [])
+  }
+
+  async function saveProviderKey(provider, key) {
+    if (provider === '' || key === '') return false
+    const body = { integrationID: provider, label: 'API key', value: { type: 'key', key }, activate: true }
+    try {
+      await opencode.request('/credential', { method: 'POST', body })
+      return true
+    } catch {
+      // A connection already exists for this integration; replace it.
+      for (const entry of await credentialEntries()) {
+        if (entry?.integrationID !== provider) continue
+        await opencode.request('/credential/' + encodeURIComponent(entry.id), { method: 'DELETE' }).catch(() => {})
+      }
+      await opencode.request('/credential', { method: 'POST', body })
+      return true
+    }
+  }
+
+  async function removeProviderKey(provider) {
+    for (const entry of await credentialEntries()) {
+      if (entry?.integrationID !== provider) continue
+      await opencode.request('/credential/' + encodeURIComponent(entry.id), { method: 'DELETE' }).catch(() => {})
+    }
+  }
   // The bot speaks through its opencode session's model; mirror it into the roster so
   // the UI does not show its "pick a model" onboarding card. A session that never
   // switched keeps its model only on the messages it produced.
@@ -199,9 +271,69 @@ export function createHandlers(ctx) {
       // Must match `state.modelsKey`, or the UI re-pulls state forever.
       return { modelsKey: modelRefOf(await mainModel()) ?? 'none' }
     }],
-    ['efforts', async () => ({ efforts: [] })],
+    // The reasoning levels opencode advertises for a model (its `variants`), which is
+    // what the composer's effort picker shows.
+    ['efforts', async (body) => {
+      const ref = typeof body.ref === 'string' ? body.ref : ''
+      const entry = (await catalog.list()).find((model) => model.ref === ref)
+      return { efforts: effortList(entry?.efforts) }
+    }],
     ['notices', async () => ({ notices: [] })],
 
+    ['providers', async () => providersView()],
+
+    ['provider-detail', async (body) => {
+      const id = String(body.provider ?? '')
+      const view = await providersView()
+      const provider = view.providers.find((entry) => entry.id === id)
+      if (provider === undefined) {
+        return {
+          id,
+          displayName: { value: id },
+          baseURL: { value: '' },
+          api: { value: '', choices: [] },
+          models: { user: [] },
+          key: { configured: false },
+          fields: ['key'],
+        }
+      }
+      return {
+        id: provider.id,
+        displayName: { value: provider.name },
+        baseURL: { value: '' },
+        api: { value: '', choices: [] },
+        models: { user: provider.models.map((model) => model.id) },
+        key: provider.key,
+        // Only the key is editable on this host; endpoint and model edits would have to
+        // be written back into opencode's config, which is not designed yet.
+        fields: ['key'],
+      }
+    }],
+
+    ['provider-key', async (body) => {
+      const provider = String(body.provider ?? '')
+      if (body.value === null) await removeProviderKey(provider)
+      else await saveProviderKey(provider, String(body.value ?? '').trim())
+      return providersView()
+    }],
+
+    ['provider-save', async (body) => {
+      const provider = String(body.provider ?? body.id ?? '')
+      const patch = body.patch ?? {}
+      if (patch !== null && typeof patch === 'object' && Object.keys(patch).length > 0) {
+        return fail('OC Bot cannot edit a provider endpoint yet', 'bot/unsupported')
+      }
+      const key = typeof body.key === 'string' ? body.key.trim() : ''
+      if (key !== '' && !(await saveProviderKey(provider, key))) {
+        return fail('This key could not be saved', 'bot/invalid')
+      }
+      return providersView()
+    }],
+
+    ['provider-remove', async (body) => {
+      await removeProviderKey(String(body.provider ?? ''))
+      return providersView()
+    }],
     ['stage-image', async (body) => {
       const entry = await staged.stageImage({
         data: body.data,
@@ -242,6 +374,23 @@ export function createHandlers(ctx) {
       const patch = body.patch ?? body
       const existing = team.bot(String(body.botId ?? ''))
       if (!existing) return fail('Unknown Bot', 'bot/not-found')
+
+      if (patch.effort !== undefined) {
+        // A reasoning level is a model variant in opencode, so it travels with the model.
+        const model = typeof existing.model === 'string' ? existing.model : ''
+        const slash = model.indexOf('/')
+        if (slash > 0) {
+          await opencode.switchModel(existing.sessionId, {
+            providerID: model.slice(0, slash),
+            modelID: model.slice(slash + 1),
+            variant: typeof patch.effort === 'string' && patch.effort !== '' ? patch.effort : undefined,
+          }).catch((error) => {
+            ctx.log('warn', 'effort switch failed', { message: error?.message, effort: patch.effort })
+          })
+        }
+        existing.effort = typeof patch.effort === 'string' && patch.effort !== '' ? patch.effort : null
+        team.save()
+      }
 
       if (typeof patch.model === 'string') {
         const slash = patch.model.indexOf('/')

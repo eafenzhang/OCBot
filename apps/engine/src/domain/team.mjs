@@ -111,6 +111,8 @@ export function createTeam({ dataDir, opencode, log }) {
     for (const key of ['name', 'role', 'color']) {
       if (typeof patch[key] === 'string') entry[key] = patch[key]
     }
+    if (patch.effort === null) delete entry.effort
+    else if (typeof patch.effort === 'string') entry.effort = patch.effort
     save()
     return entry
   }

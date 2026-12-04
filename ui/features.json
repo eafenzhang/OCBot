@@ -17,7 +17,8 @@
       "groups",
       "schedules",
       "privacy",
-      "feedback"
+      "feedback",
+      "usage"
     ],
     "components": [
       "ConnectorsPage",
@@ -34,7 +35,8 @@
       "NewGroupForm",
       "SchedulesPage",
       "PrivacyPage",
-      "FeedbackPage"
+      "FeedbackPage",
+      "UsagePage"
     ]
   },
   "postponed": {

@@ -54,6 +54,7 @@ export function ocbotFeatures({ featuresPath }) {
           'h(Tile, { icon: icons.capabilities,',
           'h(Tile, { icon: icons.schedules,',
           "h('span', null, t('Group chats · {count}'",
+          'h(Tile, {\n      icon: icons.usage, title: t(\'Last 7 days\')',
         ], file, missing)
       }
 

@@ -7,6 +7,12 @@ const PROVIDER_NAMES = {
   deepseek: 'DeepSeek',
 }
 
+// opencode names its reasoning levels as plain strings; the picker wants { id, name }.
+const EFFORT_NAMES = { off: 'Off', none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' }
+export const effortList = (levels) => (Array.isArray(levels) ? levels : [])
+  .filter((level) => typeof level === 'string' && level !== '')
+  .map((level) => ({ id: level, name: EFFORT_NAMES[level] ?? level }))
+
 export function modelRefOf(model) {
   if (typeof model === 'string' && model.includes('/')) return model
   if (!model || typeof model.id !== 'string' || typeof model.providerID !== 'string') return undefined
@@ -33,7 +39,7 @@ export function modelsOf(model) {
   return entry === undefined ? [] : [entry]
 }
 
-export function botView(bot, model) {
+export function botView(bot, model, efforts = []) {
   return {
     id: bot.id,
     name: bot.name,
@@ -46,18 +52,25 @@ export function botView(bot, model) {
     createdAt: bot.createdAt,
     ...(model === undefined ? {} : { model }),
     avatar: null,
-    efforts: [],
+    effort: bot.effort ?? null,
+    efforts,
   }
 }
 
 export function buildState(team, { model, models = [], approvals = [], questions = {} } = {}) {
   const ref = modelRefOf(model)
-  const bots = team.state.bots.map((bot) => botView(bot, ref ?? bot.model))
   const main = team.main()
+  const bots = team.state.bots.map((bot) => {
+    const own = ref ?? bot.model
+    const entry = models.find((model) => model.ref === own)
+    return botView(bot, own, effortList(entry?.efforts))
+  })
 
   // A model the session ran on but the catalog no longer offers still has to appear,
   // or the picker shows nothing selected.
-  const list = [...models]
+  const list = models.map((entry) => (
+    entry?.efforts === undefined ? entry : { ...entry, reasoning: { efforts: effortList(entry.efforts) } }
+  ))
   if (ref !== undefined && !list.some((entry) => entry.ref === ref)) {
     const fallback = modelEntry(ref)
     if (fallback !== undefined) list.unshift(fallback)
