@@ -12,6 +12,7 @@ import { createHub } from '../opencode/hub.mjs'
 import { createCatalog } from '../domain/catalog.mjs'
 import { createHistory } from '../domain/history.mjs'
 import { createStaged } from '../domain/staged.mjs'
+import { createWorkspace } from '../domain/workspace.mjs'
 import { createApprovals } from '../domain/approvals.mjs'
 import { createForms } from '../domain/forms.mjs'
 import { createTeam } from '../domain/team.mjs'
@@ -33,6 +34,7 @@ export function startServer(config, { log }) {
   // Stable event numbering for the follow stream's sliding window.
   const history = createHistory({ opencode })
   const staged = createStaged({ dataDir: config.dataDir, log })
+  const workspace = createWorkspace({ team, log })
   const hub = createHub({
     opencode,
     log,
@@ -52,8 +54,8 @@ export function startServer(config, { log }) {
       }
     },
   })
-  const handlers = createHandlers({ team, opencode, catalog, approvals, forms, history, staged, log, feed })
-  const ctx = { config, log, feed, opencode, hub, catalog, team, approvals, forms, history, staged, handlers }
+  const handlers = createHandlers({ team, opencode, catalog, approvals, forms, history, staged, workspace, log, feed })
+  const ctx = { config, log, feed, opencode, hub, catalog, team, approvals, forms, history, staged, workspace, handlers }
 
   // Liveness for the idle exit: requests keep the engine alive, and open SSE streams
   // (a visible window) keep it alive even when it is otherwise quiet.

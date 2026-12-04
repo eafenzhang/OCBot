@@ -11,8 +11,12 @@
 | S1 删除 | ✅ | 设置导航 13 → 8 项；chunk 133 → 123；10 个页面模块不再产出 |
 | S2 正确性 | ✅ | 历史改为「全量打开 + 最新页轮询」，串流序号稳定；错误分级实装 |
 | S3 日常 | ✅（用量除外） | 附件、Provider 列表与 Key、推理强度已完成；用量页面暂时移除 |
-| S4 结构性 | 待开始 | |
+| S4 结构性 | 进行中 | 工作区文件树/读取已接；终端、子会话、技能、群聊待做 |
 | S5 打包 | 待开始 | |
+
+S4a 实测：`workspace-list` 返回 19 个根目录项、`workspace-read` 正确识别 markdown 并读回内容、
+`../package.json` 被拒（路径逃逸）；详情面板的思考强度滑杆从 High 拖到 Medium，
+`state.bots[0].effort` 随之变化（顺带修好了 `update-bot`/`delete-bot` 只认 `botId` 的旧问题）。
 
 S3b 实测：设置 → 模型 显示 `OpenCode Go · 1 个模型`；`efforts` 返回 `[low, medium, high]`，
 `update-bot { effort }` 持久化并切换 opencode 的 model variant。

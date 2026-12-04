@@ -28,10 +28,11 @@ export const MVP_ENDPOINTS = new Set([
   'create-bot', 'update-bot', 'delete-bot', 'create-room', 'room-chat',
   'stage-image', 'stage-file', 'file-text', 'folder-list', 'notices',
   'providers', 'provider-detail', 'provider-save', 'provider-key', 'provider-remove',
+  'workspace-list', 'workspace-read', 'workspace-watch', 'workspace-unwatch', 'workspace-open',
 ])
 
 export function createHandlers(ctx) {
-  const { team, opencode, catalog, approvals, forms, staged } = ctx
+  const { team, opencode, catalog, approvals, forms, staged, workspace } = ctx
 
   const resolveBot = (id) => {
     if (typeof id === 'string' && id !== '') {
@@ -280,6 +281,23 @@ export function createHandlers(ctx) {
     }],
     ['notices', async () => ({ notices: [] })],
 
+    ['workspace-list', async (body) => workspace.list({
+      sessionId: body.sessionId,
+      path: typeof body.path === 'string' ? body.path : '',
+      includeHidden: body.includeHidden === true,
+    })],
+
+    ['workspace-read', async (body) => workspace.read({
+      sessionId: body.sessionId,
+      path: typeof body.path === 'string' ? body.path : '',
+    })],
+
+    ['workspace-watch', async () => workspace.watch()],
+    ['workspace-unwatch', async () => workspace.unwatch()],
+
+    // The panel's "open" actions belong to the desktop shell (reveal in Finder, open in
+    // an editor). Answer success so the click settles; nothing else to do here.
+    ['workspace-open', async (body) => ({ path: String(body.path ?? '') })],
     ['providers', async () => providersView()],
 
     ['provider-detail', async (body) => {
@@ -372,7 +390,8 @@ export function createHandlers(ctx) {
 
     ['update-bot', async (body) => {
       const patch = body.patch ?? body
-      const existing = team.bot(String(body.botId ?? ''))
+      // The window sends `{ id, ...patch }`; older callers used `botId` plus `patch`.
+      const existing = team.bot(String(body.botId ?? body.id ?? ''))
       if (!existing) return fail('Unknown Bot', 'bot/not-found')
 
       if (patch.effort !== undefined) {
@@ -411,7 +430,7 @@ export function createHandlers(ctx) {
     }],
 
     ['delete-bot', async (body) => {
-      const ok = await team.deleteBot(String(body.botId ?? ''))
+      const ok = await team.deleteBot(String(body.botId ?? body.id ?? ''))
       return { deleted: ok }
     }],
 
