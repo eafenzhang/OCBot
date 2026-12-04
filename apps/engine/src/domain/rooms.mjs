@@ -43,7 +43,7 @@ export function createRooms({ team, opencode, log, dataDir, feed }) {
     return list
   }
 
-  function append(roomId, record) {
+  function append(roomId, record, { silent = false } = {}) {
     const list = records(roomId)
     const entry = { seq: nextSeq++, at: Date.now(), ...record }
     list.push(entry)
@@ -54,7 +54,10 @@ export function createRooms({ team, opencode, log, dataDir, feed }) {
       log('warn', 'room log write failed', { roomId, message: error?.message })
     }
     // The group transcript reloads on a `room` feed event, not on a roster change.
-    feed.emit('room', { roomId, seq: entry.seq })
+    // A silent write skips that: the user's own line is written before the window has
+    // added its optimistic row, so announcing it early would match nothing and leave
+    // that row stuck as "sending".
+    if (!silent) feed.emit('room', { roomId, seq: entry.seq })
     return entry
   }
 
@@ -122,7 +125,8 @@ export function createRooms({ team, opencode, log, dataDir, feed }) {
   }  async function runTurn(room, text) {
     const state = { turn: (records(room.id).filter((row) => row.kind === undefined && row.botId === undefined).length + 1), stopped: false, speaking: new Set() }
     running.set(room.id, state)
-    append(room.id, { turn: state.turn, text, ...({}) })
+    append(room.id, { turn: state.turn, text, ...({}) }, { silent: true })
+    setTimeout(() => { if (!state.stopped) feed.emit('room', { roomId: room.id }) }, 600)
     const deadline = Date.now() + TURN_TIMEOUT_MS
     const speak = async (bot) => {
       state.speaking.add(bot.id)
