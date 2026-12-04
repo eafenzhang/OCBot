@@ -45,7 +45,31 @@ export function createHandlers(ctx) {
   const handlers = new Map([
     ['state', async () => {
       await team.ensure()
-      return buildState(team, { model: await mainModel(), models: await catalog.list() })
+      const models = await catalog.list()
+      let model = await mainModel()
+
+      // A fresh Bot has no model of its own. Without one the UI shows its "pick a model"
+      // onboarding and never the composer's normal state, so adopt the first served model
+      // and switch the session with it.
+      if (model === undefined && models.length > 0) {
+        model = models[0].ref
+        const main = team.main()
+        if (main) {
+          const slash = model.indexOf('/')
+          if (slash > 0) {
+            await opencode.switchModel(main.sessionId, {
+              providerID: model.slice(0, slash),
+              modelID: model.slice(slash + 1),
+            }).catch((error) => {
+              ctx.log('warn', 'default model switch failed', { message: error?.message, model })
+            })
+          }
+          main.model = model
+          team.save()
+        }
+      }
+
+      return buildState(team, { model, models })
     }],
 
     ['chat', async (body) => {
