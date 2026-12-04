@@ -68,3 +68,125 @@ try {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true })
   else start()
 } catch { /* title is cosmetic */ }
+// Settings → About gets a small update row. DS Bot's own update UI is bound to a host
+// this build does not have, but the engine can read the release manifest, so the check
+// is wired here instead of being invisible.
+try {
+  // The browser locale is the product's language; the document may still say `en`.
+  const LANG = (navigator.language || document.documentElement.lang || '').toLowerCase()
+  const ZH = LANG.startsWith('zh')
+  const text = {
+    title: ZH ? 'OC Bot 更新' : 'OC Bot updates',
+    check: ZH ? '检查更新' : 'Check for updates',
+    checking: ZH ? '检查中…' : 'Checking…',
+    latest: (v) => (ZH ? `已是最新版本 ${v}` : `Version ${v} is current`),
+    found: (v) => (ZH ? `发现新版本 ${v}` : `Version ${v} is available`),
+    download: ZH ? '下载' : 'Download',
+    off: ZH ? '未配置更新地址' : 'No update source configured',
+    failed: ZH ? '检查失败：' : 'Check failed: ',
+    unsigned: ZH ? '（清单未签名）' : ' (manifest is not signed)',
+  }
+
+  const state = { row: null, busy: false }
+
+  function rowHtml() {
+    const wrap = document.createElement('div')
+    wrap.setAttribute('data-ocbot-update', '')
+    wrap.style.cssText = 'margin:20px 0 8px;padding:12px 14px;border:1px solid rgba(128,128,128,.28);border-radius:10px;font-size:13px'
+    const title = document.createElement('div')
+    title.textContent = text.title
+    title.style.cssText = 'color:var(--ds-text-secondary,#8a8a8a);margin-bottom:8px'
+    const line = document.createElement('div')
+    line.className = 'ocbot-update-line'
+    line.style.cssText = 'color:inherit;margin-bottom:10px;min-height:18px'
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'bt-soft bt-soft-sm'
+    button.textContent = text.check
+    button.addEventListener('click', () => { void check(line, button) })
+    wrap.append(title, line, button)
+    return wrap
+  }
+
+  async function check(line, button) {
+    if (state.busy) return
+    state.busy = true
+    button.textContent = text.checking
+    button.disabled = true
+    try {
+      const response = await fetch('/api/bot', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ endpoint: 'update-check', payload: {} }),
+      })
+      const body = await response.json()
+      const value = body?.value ?? {}
+      line.replaceChildren()
+      if (body?.ok !== true) {
+        line.textContent = text.failed + (body?.error?.message ?? 'error')
+        return
+      }
+      if (value.enabled === false) {
+        line.textContent = text.off
+        return
+      }
+      if (value.reason) {
+        line.textContent = text.failed + value.reason
+        return
+      }
+      const label = document.createElement('span')
+      label.textContent = value.available ? text.found(value.latest) : text.latest(value.current)
+      line.append(label)
+      if (value.verified === undefined) {
+        const note = document.createElement('span')
+        note.textContent = text.unsigned
+        note.style.cssText = 'opacity:.6;font-size:12px'
+        line.append(note)
+      }
+      if (value.available && typeof value.url === 'string' && value.url !== '') {
+        const link = document.createElement('a')
+        link.href = value.url
+        link.target = '_blank'
+        link.rel = 'noopener noreferrer'
+        link.textContent = ' ' + text.download
+        link.style.cssText = 'margin-left:6px'
+        line.append(link)
+      }
+    } catch (error) {
+      line.textContent = text.failed + (error?.message ?? String(error))
+    } finally {
+      state.busy = false
+      button.textContent = text.check
+      button.disabled = false
+    }
+  }
+
+  function place() {
+    const dialog = document.querySelector('.bt-settings')
+    const page = dialog?.querySelector('.bt-settings-page[data-page="about"]')
+    if (!page) {
+      state.row?.remove()
+      state.row = null
+      return
+    }
+    // DS Bot's own update row is bound to a host this build lacks and reads "off";
+    // it would contradict the row below it.
+    for (const section of page.querySelectorAll('section')) {
+      const heading = section.querySelector('h1, h2, h3, .bt-set-title')
+      const name = (heading?.textContent ?? '').trim()
+      if (/^(updates|更新)$/i.test(name)) section.style.display = 'none'
+    }
+    if (state.row && page.contains(state.row)) return
+    state.row = rowHtml()
+    page.append(state.row)
+  }
+
+  const start = () => {
+    if (typeof MutationObserver !== 'function') return
+    new MutationObserver(place).observe(document.body, { childList: true, subtree: true })
+    place()
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true })
+  else start()
+} catch { /* the update row is optional */ }

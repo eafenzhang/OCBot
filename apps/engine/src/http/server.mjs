@@ -14,6 +14,7 @@ import { createHistory } from '../domain/history.mjs'
 import { createStaged } from '../domain/staged.mjs'
 import { createWorkspace } from '../domain/workspace.mjs'
 import { createRooms } from '../domain/rooms.mjs'
+import { createUpdate } from '../domain/update.mjs'
 import { createApprovals } from '../domain/approvals.mjs'
 import { createForms } from '../domain/forms.mjs'
 import { createTeam } from '../domain/team.mjs'
@@ -37,6 +38,7 @@ export function startServer(config, { log }) {
   const staged = createStaged({ dataDir: config.dataDir, log })
   const workspace = createWorkspace({ team, log })
   const rooms = createRooms({ team, opencode, log, dataDir: config.dataDir, feed })
+  const update = createUpdate({ dataDir: config.dataDir, log, version: process.env.OCBOT_VERSION })
   const hub = createHub({
     opencode,
     log,
@@ -56,8 +58,8 @@ export function startServer(config, { log }) {
       }
     },
   })
-  const handlers = createHandlers({ team, opencode, catalog, approvals, forms, history, staged, workspace, rooms, log, feed })
-  const ctx = { config, log, feed, opencode, hub, catalog, team, approvals, forms, history, staged, workspace, rooms, handlers }
+  const handlers = createHandlers({ team, opencode, catalog, approvals, forms, history, staged, workspace, rooms, update, log, feed })
+  const ctx = { config, log, feed, opencode, hub, catalog, team, approvals, forms, history, staged, workspace, rooms, update, handlers }
 
   // Liveness for the idle exit: requests keep the engine alive, and open SSE streams
   // (a visible window) keep it alive even when it is otherwise quiet.

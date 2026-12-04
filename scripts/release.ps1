@@ -8,7 +8,9 @@
 param(
   [string]$Version,
   [string]$BaseUrl = '',
-  [string]$Payload = (Join-Path (Split-Path -Parent $PSScriptRoot) 'dist\OCBot')
+  [string]$Payload = (Join-Path (Split-Path -Parent $PSScriptRoot) 'dist\OCBot'),
+  # Ed25519 private key (PEM); without it the manifest is published unsigned.
+  [string]$SignKey = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -39,7 +41,13 @@ $manifest = [ordered]@{
   builtAt = (Get-Date).ToUniversalTime().ToString('o')
 }
 $manifestPath = Join-Path $out 'manifest.json'
-$manifest | ConvertTo-Json | Set-Content -Path $manifestPath -Encoding utf8
+# UTF-8 without BOM: a BOM breaks JSON.parse on the reading side.
+$manifest | ConvertTo-Json | ForEach-Object { [IO.File]::WriteAllText($manifestPath, $_, (New-Object System.Text.UTF8Encoding($false))) }
+
+if ($SignKey) {
+  node (Join-Path $PSScriptRoot 'sign-manifest.mjs') $manifestPath $SignKey
+  if ($LASTEXITCODE -ne 0) { throw 'signing the manifest failed' }
+}
 
 $size = [math]::Round((Get-Item $zip).Length / 1MB, 1)
 Write-Host "release: $zip ($size MB)"

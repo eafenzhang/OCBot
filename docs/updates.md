@@ -69,3 +69,35 @@ powershell -File scripts\apply-update.ps1 `
 - 没有增量更新：每次是整包（完整版 183 MB / 精简版 39 MB）
 - 没有签名：后续可以给清单加 Ed25519 签名，启动器内置公钥
 - 不检查“更新后是否还能启动”；失败时用户可以重新运行安装包覆盖安装
+
+## 签名（可选，推荐）
+
+清单可以带 Ed25519 签名，防止有人同时替换包和哈希：
+
+```powershell
+# 只生成一次
+node scripts\sign-manifest.mjs --generate keys
+
+# 发版时签名
+powershell -File scripts\release.ps1 -BaseUrl https://example.com/ocbot -SignKey keys\update-key.pem
+```
+
+签名覆盖 `{ version, url, sha256 }`（固定顺序）。校验方需要公钥，二选一：
+
+- `%APPDATA%\OCBot\settings.json` 的 `updatePublicKey`
+- 环境变量 `OCBOT_UPDATE_PUBKEY`
+
+值就是 `keys\update-key.pub` 的内容（base64 SPKI）。
+
+引擎校验规则：清单有 `signature` 且配置了公钥时必须验签通过；验签失败会返回
+`{ available: false, reason: "signature invalid" }`，不会提示更新。
+
+## 界面入口
+
+设置 → 关于 OC Bot 顶部有「OC Bot 更新 / 检查更新」：调用引擎的 `update-check`，
+显示当前版本、是否有新版、以及下载链接。没有配置更新地址时显示「未配置更新地址」。
+
+DS Bot 自带的更新区块会被隐藏——它绑定的是这套构建里不存在的宿主，只会显示
+「已关闭更新检查」，与本产品矛盾。
+
+启动器的自动检查（见上）与这个按钮互不依赖：按钮给用户主动确认，启动器负责后台下载。

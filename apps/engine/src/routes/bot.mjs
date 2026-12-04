@@ -13,10 +13,10 @@ import { botView, buildState, effortList, modelRefOf } from '../domain/state.mjs
 // stray calls answering honestly instead of "not implemented yet".
 const REMOVED_PREFIXES = [
   'secret-', 'connector-', 'mail-', 'phone-', 'im-', 'api-', 'capability-',
-  'telemetry-', 'diagnostics-', 'local-agent-', 'avatar-', 'update-',
+  'telemetry-', 'diagnostics-', 'local-agent-', 'avatar-',
 ]
 const REMOVED_ENDPOINTS = new Set([
-  'bot-capability', 'dsh-update-install', 'release-notes-claim', 'repo-stars',
+  'bot-capability', 'update-install', 'dsh-update-install', 'release-notes-claim', 'repo-stars',
 ])
 
 const isRemoved = (endpoint) =>
@@ -27,14 +27,14 @@ export const MVP_ENDPOINTS = new Set([
   'approval-answer', 'answer-question', 'dismiss-question', 'new-part',
   'create-bot', 'update-bot', 'delete-bot', 'create-room', 'room-chat',
   'stage-image', 'stage-file', 'file-text', 'folder-list', 'notices',
-  'providers', 'provider-detail', 'provider-save', 'provider-key', 'provider-remove',
+  'providers', 'provider-detail', 'provider-save', 'provider-key', 'provider-remove', 'update-check',
   'workspace-list', 'workspace-read', 'workspace-watch', 'workspace-unwatch', 'workspace-open',
   'create-room', 'update-room', 'delete-room', 'room-chat', 'group-rows', 'room-progress',
   'stop-room-work', 'stop-member-work',
 ])
 
 export function createHandlers(ctx) {
-  const { team, opencode, catalog, approvals, forms, staged, workspace, rooms } = ctx
+  const { team, opencode, catalog, approvals, forms, staged, workspace, rooms, update } = ctx
 
   const resolveBot = (id) => {
     if (typeof id === 'string' && id !== '') {
@@ -346,6 +346,9 @@ export function createHandlers(ctx) {
     // The panel's "open" actions belong to the desktop shell (reveal in Finder, open in
     // an editor). Answer success so the click settles; nothing else to do here.
     ['workspace-open', async (body) => ({ path: String(body.path ?? '') })],
+    // A manual check from the About page; the launcher also stages updates on its own.
+    ['update-check', async () => update.check()],
+
     ['providers', async () => providersView()],
 
     ['provider-detail', async (body) => {
