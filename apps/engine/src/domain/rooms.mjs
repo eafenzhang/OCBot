@@ -83,7 +83,9 @@ export function createRooms({ team, opencode, log, dataDir, feed }) {
       `你在群聊「${room.name}」里。成员：${membersOf(room).map((id) => team.bot(id)?.name ?? id).join('、')}。`,
       contextOf(room, turn) === '' ? '' : `最近的群消息：\n${contextOf(room, turn)}`,
       `本轮用户消息：${text}`,
-      `你是 ${bot.name}。只回一条，直接给结论或行动，不要重复别人说过的话。`,
+      room.mode === 'admin' && bot.id === room.admin
+        ? `你是 ${bot.name}（群管理员）。只回一条。用户要求你点名某个成员时，必须在回复里写出 @那个成员的名字；没要求就不要点名。`
+        : `你是 ${bot.name}。只回一条，直接给结论或行动，不要重复别人说过的话。`,
     ].filter(Boolean).join('\n')
 
     const before = await opencode.listMessages(bot.sessionId, '?limit=4&order=desc').catch(() => undefined)
@@ -103,26 +105,79 @@ export function createRooms({ team, opencode, log, dataDir, feed }) {
     throw Object.assign(new Error(bot.name + ' did not answer in time'), { code: 'room/timeout' })
   }
 
-  async function runTurn(room, text) {
+  // Names are matched as plain text after an @; longest first so "Main Bot" wins over
+  // "Main" when both are members.
+  function mentioned(room, reply, spoken) {
+    const candidates = room.members
+      .filter((id) => !spoken.has(id))
+      .map((id) => ({ id, name: team.bot(id)?.name ?? '' }))
+      .filter((entry) => entry.name !== '')
+      .sort((a, b) => b.name.length - a.name.length)
+    const found = []
+    for (const entry of candidates) {
+      const escaped = entry.name.replace(/[.*+?^${}()|[\]\\]/g, (ch) => '\\' + ch)
+      if (new RegExp('@' + escaped, 'i').test(reply) && !found.includes(entry.id)) found.push(entry.id)
+    }
+    return found
+  }  async function runTurn(room, text) {
     const state = { turn: (records(room.id).filter((row) => row.kind === undefined && row.botId === undefined).length + 1), stopped: false, speaking: new Set() }
     running.set(room.id, state)
     append(room.id, { turn: state.turn, text, ...({}) })
     const deadline = Date.now() + TURN_TIMEOUT_MS
+    const speak = async (bot) => {
+      state.speaking.add(bot.id)
+      feed.emit('room', { roomId: room.id })
+      try {
+        const reply = await answer(bot, room, state.turn, text)
+        append(room.id, { turn: state.turn, botId: bot.id, name: bot.name, color: bot.color, text: reply })
+        return reply
+      } catch (error) {
+        append(room.id, { turn: state.turn, kind: 'failed', botId: bot.id, name: bot.name, text: error?.message ?? 'failed' })
+        return ''
+      } finally {
+        state.speaking.delete(bot.id)
+      }
+    }
+
     try {
+      // A member the user addresses answers directly, whatever the mode says.
+      const addressed = mentioned(room, text, new Set())
+      if (addressed.length > 0) {
+        for (const id of addressed) {
+          if (state.stopped || Date.now() > deadline) break
+          const bot = team.bot(id)
+          if (bot !== undefined) await speak(bot)
+        }
+        return
+      }
+
+      if (room.mode === 'admin') {
+        // The admin answers; whoever it @mentions answers next, up to a small budget so a
+        // turn cannot fan out without bound.
+        const admin = team.bot(room.admin) ?? team.bot(membersOf(room)[0])
+        if (admin === undefined) return
+        let calls = 0
+        const spoken = new Set()
+        let queue = [{ bot: admin, depth: 0 }]
+        while (queue.length > 0 && !state.stopped && Date.now() < deadline && calls < 7) {
+          const next = queue.shift()
+          if (spoken.has(next.bot.id)) continue
+          spoken.add(next.bot.id)
+          calls += 1
+          const reply = await speak(next.bot)
+          if (reply === '' || next.depth >= 2) continue
+          if (next.depth === 0) {
+            queue = queue.concat(mentioned(room, reply, spoken).map((id) => ({ bot: team.bot(id), depth: 1 })))
+          }
+        }
+        return
+      }
+
       for (const botId of membersOf(room)) {
         if (state.stopped || Date.now() > deadline) break
         const bot = team.bot(botId)
         if (bot === undefined) continue
-        state.speaking.add(botId)
-        feed.emit('room', { roomId: room.id })
-        try {
-          const reply = await answer(bot, room, state.turn, text)
-          append(room.id, { turn: state.turn, botId, name: bot.name, color: bot.color, text: reply })
-        } catch (error) {
-          append(room.id, { turn: state.turn, kind: 'failed', botId, name: bot.name, text: error?.message ?? 'failed' })
-        } finally {
-          state.speaking.delete(botId)
-        }
+        await speak(bot)
       }
     } finally {
       running.delete(room.id)
