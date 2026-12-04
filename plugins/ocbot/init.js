@@ -1,20 +1,23 @@
-// Window half: the OC Bot window itself.
+// Window half: OC Bot's UI inside a Rune side panel.
 //
 // The UI is DS Bot's web build, served by the engine at 127.0.0.1:<port>. It runs in an
-// `Embeds` surface: an isolated private web context owned by this plugin, which is what
-// keeps the app's own cookies and history out of it. `index.html` loads `/bridge.js`
-// (same origin), so `window.dsBotApp` exists before the app module runs; no eval is needed.
+// `Embeds` surface: an isolated private web context owned by this plugin, which keeps the
+// app's own cookies and history out of it. `index.html` loads `/bridge.js` (same origin),
+// so `window.dsBotApp` exists before the app module runs; no eval is needed.
 //
-// Requires contract 1.14 (Embeds + AddWindow) on a build whose embed engine is available.
+// A panel, not an auxiliary window: the panel's render gets the pane's real width/height,
+// while the auxiliary window reported 0x0 on its first frames and left the embed at a few
+// pixels wide. The window can come back once that sizing is understood.
 
 const plugin = require("@opencode/plugin");
 const ui = require("@opencode/ui");
 
 const DEFAULT_PORT = 47831;
+const PANEL = "main";
 
 module.exports = plugin.defineWindow((ctx) => {
     const Embeds = ctx.GetService("Embeds");
-    const Windows = ctx.GetService("Windows");
+    const Layout = ctx.GetService("Layout");
     const App = ctx.GetService("App");
 
     const options = App.PluginOptions ? App.PluginOptions() : {};
@@ -24,19 +27,17 @@ module.exports = plugin.defineWindow((ctx) => {
     const entry = token ? `${base}/?token=${encodeURIComponent(token)}` : `${base}/`;
 
     const changed = ctx.CreateSignal();
-    const state = { embed: null, error: null, opening: false, width: 0, height: 0 };
+    const state = { embed: null, error: null, opening: false };
 
-    // The auxiliary window's root is a full-size column; a "100%" child inside it resolves
-    // against the measured window, while "full" on the render root itself does not.
     function body(props) {
         // Reading the signal subscribes this render to state changes.
         changed();
 
-        state.width = Math.floor(props?.width ?? 0);
-        state.height = Math.floor(props?.height ?? 0);
+        const width = Math.floor(props?.width ?? 0);
+        const height = Math.floor(props?.height ?? 0);
 
         if (state.embed !== null) {
-            return ui.col({ w: "100%", h: "100%", grow: 1 }, [
+            return ui.col({ w: width > 1 ? width : "100%", h: height > 1 ? height : "100%", grow: 1 }, [
                 ui.embed({ embed: state.embed, w: "100%", h: "100%", radius: 0 }),
             ]);
         }
@@ -50,17 +51,13 @@ module.exports = plugin.defineWindow((ctx) => {
         ]);
     }
 
-    ctx.AddWindow({
-        id: "main",
+    ctx.AddPanel({
+        id: PANEL,
         title: "OC Bot",
-        width: 1280,
-        height: 840,
-        minWidth: 960,
-        minHeight: 640,
+        icon: "globe",
+        width: 960,
+        launcher: true,
         render: (_view, props) => body(props),
-        onClose: () => {
-            // Keep the embed for the next open: it holds the engine's session cookie.
-        },
     });
 
     async function open() {
@@ -75,15 +72,13 @@ module.exports = plugin.defineWindow((ctx) => {
                 return;
             }
             if (state.embed === null) {
-                state.embed = await Embeds.CreateAsync({ url: entry, width: 1280, height: 840, title: "OC Bot" });
+                state.embed = await Embeds.CreateAsync({ url: entry, width: 960, height: 800, title: "OC Bot" });
             } else {
                 // A reload keeps the embed's own cookie jar; the token is only needed on create.
                 Embeds.Navigate(state.embed, base + "/");
                 Embeds.Reload(state.embed);
             }
-            Windows.Open("main");
-            // Visible diagnostics in the title bar: the window content's measured size.
-            task.delay(0.5, () => Windows.SetTitle("main", `OC Bot ${state.width}x${state.height}`));
+            Layout.OpenPanel(PANEL);
         } catch (error) {
             state.error = String(error && error.message ? error.message : error);
         } finally {
@@ -95,10 +90,11 @@ module.exports = plugin.defineWindow((ctx) => {
     ctx.AddCommand({
         id: "open",
         title: "OC Bot",
-        description: "Show the OC Bot team window",
+        description: "Show the OC Bot team panel",
         group: "View",
         order: 900,
         bind: "mod+shift+o",
+        requiresSession: true,
         run: () => {
             task.spawn(open);
         },
