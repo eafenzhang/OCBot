@@ -24,29 +24,24 @@ module.exports = plugin.defineWindow((ctx) => {
     const entry = token ? `${base}/?token=${encodeURIComponent(token)}` : `${base}/`;
 
     const changed = ctx.CreateSignal();
-    const state = { embed: null, error: null, opening: false };
+    const state = { embed: null, error: null, opening: false, width: 0, height: 0 };
 
-    // The auxiliary window hands its content size in points. Size the surface from it:
-    // "full" on the render root resolves against a parent the window has not measured
-    // yet, and a zero-width embed wraps the page one character per line.
+    // The auxiliary window's root is a full-size column; a "100%" child inside it resolves
+    // against the measured window, while "full" on the render root itself does not.
     function body(props) {
         // Reading the signal subscribes this render to state changes.
         changed();
 
-        const measured = Math.floor(props?.width ?? 0);
-        const measuredH = Math.floor(props?.height ?? 0);
-        const width = measured > 1 ? measured : 1280;
-        const height = measuredH > 1 ? measuredH : 840;
+        state.width = Math.floor(props?.width ?? 0);
+        state.height = Math.floor(props?.height ?? 0);
 
-        // An explicit numeric root, then "full" inside it: a "full" root has no measured
-        // parent at frame 0, and a zero-width embed wraps the page one character per line.
         if (state.embed !== null) {
-            return ui.col({ w: width, h: height, grow: 1 }, [
-                ui.embed({ embed: state.embed, w: "full", h: "full", minW: 1, minH: 1, radius: 0 }),
+            return ui.col({ w: "100%", h: "100%", grow: 1 }, [
+                ui.embed({ embed: state.embed, w: "100%", h: "100%", radius: 0 }),
             ]);
         }
         const message = state.error ?? (state.opening ? "Opening OC Bot…" : "OC Bot is not running.");
-        return ui.col({ w: width, h: height, center: true, gap: 10 }, [
+        return ui.col({ w: "100%", h: "100%", center: true, gap: 10 }, [
             ui.text(message, { color: "text-weak", center: true }),
             ui.button({
                 label: "Try again",
@@ -87,6 +82,8 @@ module.exports = plugin.defineWindow((ctx) => {
                 Embeds.Reload(state.embed);
             }
             Windows.Open("main");
+            // Visible diagnostics in the title bar: the window content's measured size.
+            task.delay(0.5, () => Windows.SetTitle("main", `OC Bot ${state.width}x${state.height}`));
         } catch (error) {
             state.error = String(error && error.message ? error.message : error);
         } finally {
