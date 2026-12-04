@@ -13,6 +13,7 @@ import { createCatalog } from '../domain/catalog.mjs'
 import { createHistory } from '../domain/history.mjs'
 import { createStaged } from '../domain/staged.mjs'
 import { createWorkspace } from '../domain/workspace.mjs'
+import { createRooms } from '../domain/rooms.mjs'
 import { createApprovals } from '../domain/approvals.mjs'
 import { createForms } from '../domain/forms.mjs'
 import { createTeam } from '../domain/team.mjs'
@@ -35,6 +36,7 @@ export function startServer(config, { log }) {
   const history = createHistory({ opencode })
   const staged = createStaged({ dataDir: config.dataDir, log })
   const workspace = createWorkspace({ team, log })
+  const rooms = createRooms({ team, opencode, log, dataDir: config.dataDir, feed })
   const hub = createHub({
     opencode,
     log,
@@ -54,8 +56,8 @@ export function startServer(config, { log }) {
       }
     },
   })
-  const handlers = createHandlers({ team, opencode, catalog, approvals, forms, history, staged, workspace, log, feed })
-  const ctx = { config, log, feed, opencode, hub, catalog, team, approvals, forms, history, staged, workspace, handlers }
+  const handlers = createHandlers({ team, opencode, catalog, approvals, forms, history, staged, workspace, rooms, log, feed })
+  const ctx = { config, log, feed, opencode, hub, catalog, team, approvals, forms, history, staged, workspace, rooms, handlers }
 
   // Liveness for the idle exit: requests keep the engine alive, and open SSE streams
   // (a visible window) keep it alive even when it is otherwise quiet.

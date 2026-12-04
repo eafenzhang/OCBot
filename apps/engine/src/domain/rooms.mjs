@@ -1,0 +1,223 @@
+// Group chats: one append-only log per room, plus the turn that decides who speaks.
+//
+// A member keeps its own opencode session, so a group never shares a session with a
+// private chat. The group's own rows live here, not in opencode: a session there would
+// run the model on every line and would show other members' text to whoever read it.
+//
+// P1 implements the `everyone` mode from docs/group-chat.md: the admin answers first,
+// then the other members in join order, one after another, each seeing the replies that
+// came before it in the same turn. `admin` mode with @mentions is P2.
+
+import { randomBytes } from 'node:crypto'
+import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { messageText } from './project.mjs'
+
+const MAX_MEMBERS = 12
+const MAX_CONTEXT_ROWS = 20
+const MEMBER_TIMEOUT_MS = 120_000
+const TURN_TIMEOUT_MS = 10 * 60_000
+
+const textOf = (value) => String(value ?? '').trim()
+
+export function createRooms({ team, opencode, log, dataDir, feed }) {
+  const dir = join(dataDir, 'rooms')
+  const logs = new Map() // roomId -> records
+  const running = new Map() // roomId -> { turn, stopped, speaking: Set }
+  let nextSeq = 1
+
+  const pathOf = (roomId) => join(dir, roomId + '.jsonl')
+
+  function records(roomId) {
+    let list = logs.get(roomId)
+    if (list !== undefined) return list
+    list = []
+    try {
+      const raw = readFileSync(pathOf(roomId), 'utf8')
+      for (const line of raw.split('\n')) {
+        if (line.trim() === '') continue
+        try { list.push(JSON.parse(line)) } catch { /* a torn line at the tail is dropped */ }
+      }
+    } catch { /* first use */ }
+    logs.set(roomId, list)
+    return list
+  }
+
+  function append(roomId, record) {
+    const list = records(roomId)
+    const entry = { seq: nextSeq++, at: Date.now(), ...record }
+    list.push(entry)
+    try {
+      mkdirSync(dir, { recursive: true })
+      appendFileSync(pathOf(roomId), JSON.stringify(entry) + '\n')
+    } catch (error) {
+      log('warn', 'room log write failed', { roomId, message: error?.message })
+    }
+    feed.emit('live', { key: 'room-' + roomId + '-' + entry.seq })
+    return entry
+  }
+
+  const roomOf = (id) => {
+    const key = String(id ?? '')
+    return team.state.rooms.find((room) => room.id === key || room.sessionId === key)
+  }
+
+  const membersOf = (room) => [room.admin, ...room.members.filter((id) => id !== room.admin)].filter((id) => team.bot(id) !== undefined)
+
+  function contextOf(room, turn) {
+    const rows = records(room.id)
+      .filter((row) => row.kind === undefined)
+      .slice(-MAX_CONTEXT_ROWS)
+      .map((row) => {
+        const who = row.botId === undefined ? '用户' : (team.bot(row.botId)?.name ?? row.name ?? 'Bot')
+        return `[${row.seq}] ${who}：${row.text}`
+      })
+    return rows.join('\n')
+  }
+
+  // Prompts a member and waits for its committed assistant message. opencode accepts the
+  // prompt before the model finishes, so the reply is read back from the message log.
+  async function answer(bot, room, turn, text) {
+    const prompt = [
+      `你在群聊「${room.name}」里。成员：${membersOf(room).map((id) => team.bot(id)?.name ?? id).join('、')}。`,
+      contextOf(room, turn) === '' ? '' : `最近的群消息：\n${contextOf(room, turn)}`,
+      `本轮用户消息：${text}`,
+      `你是 ${bot.name}。只回一条，直接给结论或行动，不要重复别人说过的话。`,
+    ].filter(Boolean).join('\n')
+
+    const before = await opencode.listMessages(bot.sessionId, '?limit=4&order=desc').catch(() => undefined)
+    const known = new Set((before?.data ?? []).map((message) => message.id))
+    await opencode.prompt(bot.sessionId, { text: prompt })
+
+    const deadline = Date.now() + MEMBER_TIMEOUT_MS
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 800))
+      const page = await opencode.listMessages(bot.sessionId, '?limit=8&order=desc').catch(() => undefined)
+      for (const message of page?.data ?? []) {
+        if (known.has(message.id)) continue
+        if (message.type !== 'assistant' || !message.time?.completed) continue
+        return textOf(messageText(message))
+      }
+    }
+    throw Object.assign(new Error(bot.name + ' did not answer in time'), { code: 'room/timeout' })
+  }
+
+  async function runTurn(room, text) {
+    const state = { turn: (records(room.id).filter((row) => row.kind === undefined && row.botId === undefined).length + 1), stopped: false, speaking: new Set() }
+    running.set(room.id, state)
+    append(room.id, { turn: state.turn, text, ...({}) })
+    const deadline = Date.now() + TURN_TIMEOUT_MS
+    try {
+      for (const botId of membersOf(room)) {
+        if (state.stopped || Date.now() > deadline) break
+        const bot = team.bot(botId)
+        if (bot === undefined) continue
+        state.speaking.add(botId)
+        feed.emit('live', { key: 'room-' + room.id + '-speaking' })
+        try {
+          const reply = await answer(bot, room, state.turn, text)
+          append(room.id, { turn: state.turn, botId, name: bot.name, color: bot.color, text: reply })
+        } catch (error) {
+          append(room.id, { turn: state.turn, kind: 'failed', botId, name: bot.name, text: error?.message ?? 'failed' })
+        } finally {
+          state.speaking.delete(botId)
+        }
+      }
+    } finally {
+      running.delete(room.id)
+      feed.emit('live', { key: 'room-' + room.id + '-done' })
+    }
+  }
+
+  return {
+    roomOf,
+    records,
+
+    async create({ members = [], name = '', mode = 'everyone', admin = undefined } = {}) {
+      const ids = [...new Set(members.map(String))].filter((id) => team.bot(id) !== undefined)
+      if (ids.length < 2) throw Object.assign(new Error('A group chat needs at least two Bots'), { code: 'bot/invalid' })
+      if (ids.length > MAX_MEMBERS) throw Object.assign(new Error('A group chat holds at most ' + MAX_MEMBERS + ' Bots'), { code: 'bot/invalid' })
+      const adminId = admin !== undefined && ids.includes(String(admin)) ? String(admin) : (team.state.mainBotId && ids.includes(team.state.mainBotId) ? team.state.mainBotId : ids[0])
+      const id = 'room_' + randomBytes(4).toString('hex')
+      const room = {
+        id,
+        sessionId: id,
+        name: textOf(name) || ids.map((botId) => team.bot(botId)?.name ?? botId).join('、'),
+        admin: adminId,
+        members: ids,
+        mode: mode === 'admin' ? 'admin' : 'everyone',
+        notice: '',
+        createdAt: Date.now(),
+      }
+      team.state.rooms.push(room)
+      team.save()
+      log('info', 'created room', { roomId: id, members: ids.length })
+      return room
+    },
+
+    update(id, patch = {}) {
+      const room = roomOf(id)
+      if (room === undefined) return undefined
+      if (typeof patch.name === 'string' && textOf(patch.name) !== '') room.name = textOf(patch.name)
+      if (typeof patch.notice === 'string') room.notice = patch.notice
+      if (patch.mode === 'everyone' || patch.mode === 'admin') room.mode = patch.mode
+      if (Array.isArray(patch.members)) {
+        const ids = [...new Set(patch.members.map(String))].filter((botId) => team.bot(botId) !== undefined)
+        if (ids.length >= 2 && ids.length <= MAX_MEMBERS) {
+          room.members = ids
+          if (!ids.includes(room.admin)) room.admin = ids[0]
+        }
+      }
+      if (typeof patch.admin === 'string' && room.members.includes(patch.admin)) room.admin = patch.admin
+      team.save()
+      return room
+    },
+
+    remove(id) {
+      const room = roomOf(id)
+      if (room === undefined) return false
+      team.state.rooms = team.state.rooms.filter((entry) => entry.id !== room.id)
+      team.save()
+      logs.delete(room.id)
+      return true
+    },
+
+    start(roomId, text) {
+      const room = roomOf(roomId)
+      if (room === undefined) return undefined
+      if (running.has(room.id)) return { roomId: room.id, queued: false, busy: true }
+      void runTurn(room, text).catch((error) => log('error', 'room turn failed', { roomId: room.id, message: error?.message }))
+      return { roomId: room.id, busy: false }
+    },
+
+    stop(roomId, botId) {
+      const room = roomOf(roomId)
+      if (room === undefined) return false
+      const state = running.get(room.id)
+      if (state === undefined) return false
+      if (botId === undefined) {
+        state.stopped = true
+        state.speaking.clear()
+        return true
+      }
+      state.speaking.delete(String(botId))
+      return true
+    },
+
+    rows(roomId, { from = 0, to = undefined } = {}) {
+      const room = roomOf(roomId)
+      if (room === undefined) return { rows: [], open: false, speaking: [] }
+      const list = records(room.id).filter((row) => row.seq >= from && (to === undefined || row.seq <= to))
+      const state = running.get(room.id)
+      const rows = list.map((row) => {
+        if (row.kind === undefined) {
+          if (row.botId === undefined) return { kind: 'user', text: row.text, time: row.at, roomSeq: row.seq }
+          const bot = team.bot(row.botId)
+          return { botId: row.botId, name: bot?.name ?? row.name, color: bot?.color, text: row.text, time: row.at, roomSeq: row.seq }
+        }
+        return { kind: row.kind, botId: row.botId, name: row.name, text: row.text, time: row.at, roomSeq: row.seq }
+      })
+      return { rows, open: to === undefined, active: state !== undefined, speaking: state === undefined ? [] : [...state.speaking] }
+    },
+  }
+}

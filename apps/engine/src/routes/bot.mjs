@@ -29,10 +29,12 @@ export const MVP_ENDPOINTS = new Set([
   'stage-image', 'stage-file', 'file-text', 'folder-list', 'notices',
   'providers', 'provider-detail', 'provider-save', 'provider-key', 'provider-remove',
   'workspace-list', 'workspace-read', 'workspace-watch', 'workspace-unwatch', 'workspace-open',
+  'create-room', 'update-room', 'delete-room', 'room-chat', 'group-rows', 'room-progress',
+  'stop-room-work', 'stop-member-work',
 ])
 
 export function createHandlers(ctx) {
-  const { team, opencode, catalog, approvals, forms, staged, workspace } = ctx
+  const { team, opencode, catalog, approvals, forms, staged, workspace, rooms } = ctx
 
   const resolveBot = (id) => {
     if (typeof id === 'string' && id !== '') {
@@ -203,9 +205,17 @@ export function createHandlers(ctx) {
     ['send', async (body) => {
       await team.ensure()
       const bot = resolveBot(body.botId)
-      const sessionId = typeof body.sessionId === 'string' && body.sessionId !== ''
+      let sessionId = typeof body.sessionId === 'string' && body.sessionId !== ''
         ? body.sessionId
         : bot?.sessionId
+      // A group chat is addressed by its own id; its rows and members are the engine's.
+      const room = rooms.roomOf(sessionId)
+      if (room !== undefined) {
+        const reply = String(body.text ?? '').trim()
+        if (reply === '') return fail('Nothing to send', 'bot/invalid')
+        rooms.start(room.id, reply)
+        return { sessionId: room.id, messageId: null }
+      }
       const text = typeof body.text === 'string' ? body.text.trim() : ''
       if (!sessionId) return fail('No session to send to', 'bot/not-found')
       const hasAttachments = (Array.isArray(body.images) && body.images.length > 0)
@@ -232,6 +242,8 @@ export function createHandlers(ctx) {
     }],
 
     ['stop-chat', async (body) => {
+      const room = rooms.roomOf(body.botId ?? body.sessionId)
+      if (room !== undefined) return { interrupted: rooms.stop(room.id) }
       const bot = resolveBot(body.botId)
       if (!bot) return { interrupted: false }
       const answer = await opencode.interrupt(bot.sessionId)
@@ -281,6 +293,42 @@ export function createHandlers(ctx) {
     }],
     ['notices', async () => ({ notices: [] })],
 
+    ['create-room', async (body) => rooms.create({
+      members: Array.isArray(body.members) ? body.members : [],
+      name: typeof body.name === 'string' ? body.name : '',
+      mode: body.mode,
+      admin: body.admin,
+    })],
+
+    ['update-room', async (body) => {
+      const room = rooms.update(String(body.id ?? body.roomId ?? ''), body)
+      return room ?? fail('Unknown group chat', 'bot/not-found')
+    }],
+
+    ['delete-room', async (body) => ({ deleted: rooms.remove(String(body.id ?? body.roomId ?? '')) })],
+
+    ['room-chat', async (body) => {
+      const room = rooms.roomOf(body.roomId ?? body.id)
+      if (room === undefined) return fail('Unknown group chat', 'bot/not-found')
+      const text = String(body.text ?? '').trim()
+      if (text === '') return fail('Nothing to send', 'bot/invalid')
+      return rooms.start(room.id, text)
+    }],
+
+    ['group-rows', async (body) => rooms.rows(body.roomId ?? body.id, {
+      from: Number.isInteger(body.from) ? body.from : 0,
+      to: Number.isInteger(body.to) ? body.to : undefined,
+    })],
+
+    ['room-progress', async (body) => {
+      const view = rooms.rows(body.roomId ?? body.id, {})
+      if (view.rows.length === 0 && view.active !== true) return []
+      return [{ callId: String(body.roomId ?? body.id ?? ''), replies: view.rows, speaking: view.speaking ?? [] }]
+    }],
+
+    ['stop-room-work', async (body) => ({ stopped: rooms.stop(body.roomId ?? body.id) })],
+
+    ['stop-member-work', async (body) => ({ stopped: rooms.stop(body.roomId ?? body.id, body.botId) })],
     ['workspace-list', async (body) => workspace.list({
       sessionId: body.sessionId,
       path: typeof body.path === 'string' ? body.path : '',

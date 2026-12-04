@@ -167,3 +167,38 @@ P1 结束即可用：两个 Bot 在群里各回一句，用户能看到完整的
 2. 群里的写入操作是否需要逐次审批，还是沿用各 Bot 自己的权限设置？
 3. 多 Main Bot 时管理员如何选择？（建议：创建时指定，默认第一个 Main Bot）
 4. 成员在群里花掉的 token 是否要单独统计？（依赖尚未实现的用量台账）
+
+## 12. 实现状态（2026-12-04）
+
+**已实现：后端 P1**（`apps/engine/src/domain/rooms.mjs`）
+
+- 房间存在 `team.json` 的 `rooms[]`；群消息写 `<data>/rooms/<roomId>.jsonl`
+- `everyone` 模式的轮次：管理员先回，其余成员按加入顺序串行回复，每个成员能看到本轮此前的回复
+- 端点：`create-room` `update-room` `delete-room` `room-chat` `group-rows` `room-progress`
+  `stop-room-work` `stop-member-work`；`send` / `stop-chat` 收到房间 id 时转给房间
+- `state.rooms` 已输出客户端读取的字段
+
+实测（两个 Bot）：
+
+```
+rows: [user] 用一句话说：这个群的职责是什么？
+       [bot Main Bot] 负责统筹、执行与审查代码重构方案…
+       [bot Helper]   从审查视角看，这个群的职责是严守架构边界…
+```
+
+**未实现：群聊的界面渲染**
+
+Bot 模式的群聊视图不是普通会话：它从房间会话的 follow 里读 `group_relay` 工具调用，
+再用其中的 range 去 `group-rows` 拉每一轮的行。我们的房间没有真实会话，也没有这个工具调用，
+所以界面只显示：
+
+```
+更早的消息没加载出来 · 重试
+用一句话说明这个群的职责   ← 停在“发送中…”
+```
+
+（后端的两条回复其实已经写好，`group-rows` 能查到。）
+
+**下一步（P1.5）**：让房间拥有一个真实会话，并在每轮把 `group_relay` 形状的调用写进该会话
+（opencode 的 `POST /session/{id}/synthetic` 可能可用），使现有群聊视图无需改动即可渲染。
+在完成前，“创建群聊”入口保持隐藏——进去只会看到空对话。
