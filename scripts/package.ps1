@@ -9,12 +9,15 @@
 
 param(
   [switch]$SkipUi,
-  [switch]$SkipEngine
+  [switch]$SkipEngine,
+  # Leave the opencode CLI out. The engine then uses a locally installed one
+  # (%LOCALAPPDATA%\Programs\OpenCode Rune, %APPDATA%\rune-opencode\cli, PATH).
+  [switch]$Slim
 )
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-$out = Join-Path $root "dist\OCBot"
+$out = if ($Slim) { Join-Path $root "dist\OCBot-slim" } else { Join-Path $root "dist\OCBot" }
 $ui = Join-Path $root "ui\dist"
 
 function Build-Ui {
@@ -67,14 +70,17 @@ Copy-Item (Join-Path $root "target/release/OCBot.exe") (Join-Path $out "OCBot.ex
 Copy-Item (Join-Path $root "dist/ocbot-engine.exe") (Join-Path $out "ocbot-engine.exe")
 Copy-Item (Join-Path $ui "*") (Join-Path $out "resources/ui") -Recurse -Force
 
-# The engine can start its own opencode. Ship the CLI when this machine has one.
-$cliCandidates = @(
+# The engine can start its own opencode. Ship the CLI when this machine has one,
+# unless this is the slim build.
+$cliCandidates = if ($Slim) { @() } else { @(
   (Join-Path $env:LOCALAPPDATA "Programs/OpenCode Rune/opencode-cli.exe"),
   (Get-ChildItem (Join-Path $env:APPDATA "rune-opencode/cli") -Recurse -Filter opencode-cli.exe -ErrorAction SilentlyContinue |
     Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName)
-)
+) }
 $cli = $cliCandidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
-if ($cli) {
+if ($Slim) {
+  Write-Host "slim build: no opencode CLI bundled"
+} elseif ($cli) {
   New-Item -ItemType Directory -Force -Path (Join-Path $out "resources/opencode") | Out-Null
   Copy-Item $cli (Join-Path $out "resources/opencode/opencode-cli.exe")
   Write-Host "bundled opencode CLI from $cli"
@@ -87,7 +93,8 @@ foreach ($file in @("LICENSE", "README.md")) {
   if (Test-Path $source) { Copy-Item $source (Join-Path $out $file) }
 }
 
-$zip = Join-Path $root "dist/OCBot-win-x64.zip"
+$zipName = if ($Slim) { "OCBot-slim-win-x64.zip" } else { "OCBot-win-x64.zip" }
+$zip = Join-Path $root ("dist/" + $zipName)
 Remove-Item $zip -ErrorAction SilentlyContinue
 Compress-Archive -Path (Join-Path $out "*") -DestinationPath $zip
 $size = [math]::Round((Get-Item $zip).Length / 1MB, 1)

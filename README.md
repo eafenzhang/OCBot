@@ -52,7 +52,8 @@ pwsh scripts/fetch-third-party.ps1   # 拉取 DS-Bot 与 opencode-rune 源码到
 pwsh scripts/bootstrap.ps1           # 检查工具链并安装依赖
 pwsh scripts/dev.ps1                 # 启动引擎（UI 构建产物存在时一并托管）
 pwsh scripts/install-plugin.ps1      # 可选：装进已安装的 OpenCode (Rune)
-powershell -ExecutionPolicy Bypass -File scripts\package.ps1   # 独立程序 + zip
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1          # 独立程序（完整版，143 MB 安装包）
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1 -Slim    # 精简版（28 MB，复用本机 opencode）
 cargo build -p ocbot-engine-host -p ocbot-surface -p ocbot-shell
 ```
 
