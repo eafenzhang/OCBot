@@ -34,8 +34,10 @@ module.exports = plugin.defineApp((ctx) => {
             OCBOT_TOKEN: String(options.token || ""),
             OCBOT_DATA_DIR: String(options.dataDir || dataDir || ""),
             OCBOT_UI_DIR: String(options.uiDir || ""),
-            OCBOT_OPENCODE_URL: String(options.opencodeUrl || "http://127.0.0.1:4096"),
+            // Empty means the engine starts and owns its own `opencode serve`.
+            OCBOT_OPENCODE_URL: String(options.opencodeUrl || ""),
             OCBOT_OPENCODE_AUTH: String(options.opencodeAuth || ""),
+            OCBOT_OPENCODE_BIN: String(options.opencodePath || ""),
         };
 
         // Dev: run the engine's sources with the configured runtime. Production: a binary.

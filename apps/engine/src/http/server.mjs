@@ -20,6 +20,9 @@ export function startServer(config, { log }) {
   const opencode = createOpencodeClient(config.opencode)
   const hub = createHub({ opencode, log })
   const catalog = createCatalog({ opencode, log })
+  // Warm it while the window is still loading: a fresh server answers with an empty
+  // provider list for a few seconds, and the first `state` should not wait for it.
+  void catalog.list()
   const team = createTeam({ dataDir: config.dataDir, opencode, log })
   const handlers = createHandlers({ team, opencode, catalog, log, feed })
   const ctx = { config, log, feed, opencode, hub, catalog, team, handlers }

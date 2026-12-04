@@ -49,7 +49,7 @@ L1 只通过进程边界与 L4 通信。
 | 进程 | 谁启动 | 生命周期 | 备注 |
 | --- | --- | --- | --- |
 | `ocbot.exe` | 用户 | 应用主进程 | Rune 单实例 |
-| `opencode serve` | 壳（既有的 `opencode-servers` sidecar 机制） | 随壳 | detached，独立端口 + 随机密码 |
+| `opencode serve` | 壳，或引擎（插件形态/未配置 URL 时） | 随启动者 | `--port 0`，地址与密码从 stdout 读取 |
 | `ocbot-engine` | 壳（`crates/ocbot-engine-host`） | 随壳 | 端口由 OS 分配 |
 | CEF / browser-engine | `browser-pane` | 懒启动 | 首次使用可能触发下载 |
 | Office / 其他 Rune sidecar | 不用 | — | 本项目不启用 |
@@ -62,7 +62,7 @@ shell
   ├─ 2. 复用 Rune 的 opencode-servers 状态机：探测 → 启动 → 健康检查
   │     拿到 { base_url, auth }
   ├─ 3. spawn ocbot-engine，传入
-  │     OCBOT_OPENCODE_URL / OCBOT_OPENCODE_AUTH
+  │     OCBOT_OPENCODE_URL / OCBOT_OPENCODE_AUTH（可选；缺省时引擎自己启动 opencode）
   │     OCBOT_DATA_DIR / OCBOT_UI_DIR / OCBOT_TOKEN
   │     OCBOT_PORT=0
   ├─ 4. 读 engine stdout 的一行握手：

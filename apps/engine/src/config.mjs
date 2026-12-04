@@ -28,7 +28,7 @@ export function loadConfig(env = process.env) {
 export function assertConfig(config) {
   const missing = []
   if (!config.dataDir) missing.push('OCBOT_DATA_DIR')
-  if (!config.opencode.url) missing.push('OCBOT_OPENCODE_URL')
+  // `OCBOT_OPENCODE_URL` is optional: without it the engine starts its own server.
   if (missing.length > 0) {
     throw new Error(`missing required environment: ${missing.join(', ')}`)
   }

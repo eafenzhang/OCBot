@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assertConfig, loadConfig } from './config.mjs'
 import { startServer } from './http/server.mjs'
+import { ensureOpencode } from './opencode/launcher.mjs'
 
 const startedAt = Date.now()
 
@@ -22,7 +23,18 @@ const log = (level, message, fields = {}) => {
 
 async function main() {
   const config = assertConfig(loadConfig())
-  trace(`boot pid=${process.pid} data=${config.dataDir} ui=${config.uiDir} opencode=${config.opencode.url}`)
+
+  // A configured URL is used as is; otherwise this engine owns the server it talks to.
+  let opencode = { url: '', auth: '', stop: async () => {} }
+  try {
+    opencode = await ensureOpencode({ config, log })
+  } catch (error) {
+    trace(`opencode failed pid=${process.pid} ${error?.message}`)
+    log('error', 'opencode did not start', { message: error?.message })
+  }
+  config.opencode = { url: opencode.url, auth: opencode.auth }
+
+  trace(`boot pid=${process.pid} data=${config.dataDir} ui=${config.uiDir} opencode=${config.opencode.url || 'none'}`)
   const app = startServer(config, { log })
   const address = await app.listen()
 
@@ -40,6 +52,7 @@ async function main() {
   const shutdown = async (signal) => {
     log('info', 'shutting down', { signal })
     await app.close().catch(() => {})
+    await opencode.stop().catch(() => {})
     process.exit(0)
   }
 
