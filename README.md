@@ -65,6 +65,7 @@ cargo build -p ocbot-engine-host -p ocbot-surface -p ocbot-shell
 - [UI 契约与桥接垫片](docs/ui-contract.md)
 - [插件模式](docs/plugin-mode.md)
 - [打包与分发](docs/packaging.md)
+- [更新](docs/updates.md)
 - [路线图](docs/roadmap.md)
 - [ADR-0001 技术栈](docs/adr/0001-stack.md)
 

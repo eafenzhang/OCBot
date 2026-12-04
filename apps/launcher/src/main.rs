@@ -20,7 +20,94 @@ use std::time::{Duration, Instant};
 
 // 47832: the Rune plugin keeps 47831, so both distributions can run side by side.
 const PORT: u16 = 47832;
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 const READY_TIMEOUT: Duration = Duration::from_secs(20);
+
+// A tiny JSON reader: the manifest has three flat string fields, and pulling in a
+// parser for that would be more code than this.
+fn json_string(text: &str, key: &str) -> Option<String> {
+    let at = text.find(&format!("\"{key}\""))?;
+    let rest = &text[at + key.len() + 2..];
+    let colon = rest.find(':')?;
+    let after = &rest[colon + 1..];
+    let start = after.find('"')?;
+    let tail = &after[start + 1..];
+    let end = tail.find('"')?;
+    Some(tail[..end].to_string())
+}
+
+fn newer(remote: &str, local: &str) -> bool {
+    let parse = |value: &str| value.split('.').map(|part| part.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
+    let mut a = parse(remote);
+    let mut b = parse(local);
+    while a.len() < b.len() { a.push(0); }
+    while b.len() < a.len() { b.push(0); }
+    a > b
+}
+
+fn settings_update_url(data_dir: &PathBuf) -> Option<String> {
+    if let Some(url) = std::env::var_os("OCBOT_UPDATE_URL") {
+        if !url.is_empty() {
+            return Some(url.to_string_lossy().into_owned());
+        }
+    }
+    let text = std::fs::read_to_string(data_dir.join("settings.json")).ok()?;
+    json_string(&text, "updateUrl").filter(|url| !url.trim().is_empty())
+}
+
+fn curl(args: &[String]) -> bool {
+    Command::new("curl.exe")
+        .args(["-s", "-L", "--max-time", "60"])
+        .args(args)
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false)
+}
+
+// Checks the manifest and stages a verified download. Applying it is a separate,
+// explicit step (scripts/apply-update.ps1): replacing the running launcher under itself
+// is not something to do silently at startup.
+fn check_update(data_dir: PathBuf) {
+    let Some(url) = settings_update_url(&data_dir) else { return };
+    let updates = data_dir.join("updates");
+    let _ = std::fs::create_dir_all(&updates);
+    let manifest = updates.join("manifest.json");
+    if !curl(&["-o".into(), manifest.to_string_lossy().into_owned(), url.clone()]) {
+        log_line("update check: manifest fetch failed");
+        return;
+    }
+    let Ok(text) = std::fs::read_to_string(&manifest) else { return };
+    let (Some(version), Some(zip_url), Some(sha)) = (
+        json_string(&text, "version"),
+        json_string(&text, "url"),
+        json_string(&text, "sha256"),
+    ) else {
+        log_line("update check: manifest is missing version, url or sha256");
+        return;
+    };
+    if !newer(&version, VERSION) {
+        log_line(&format!("update check: {VERSION} is current"));
+        return;
+    }
+    let zip = updates.join(format!("OCBot-{version}.zip"));
+    if !curl(&["-o".into(), zip.to_string_lossy().into_owned(), zip_url]) {
+        log_line(&format!("update {version}: download failed"));
+        return;
+    }
+    let command = format!("(Get-FileHash -Algorithm SHA256 -LiteralPath '{}').Hash", zip.display());
+    let hash = Command::new("powershell")
+        .args(["-NoProfile", "-Command", &command])
+        .output()
+        .ok()
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_lowercase())
+        .unwrap_or_default();
+    if hash != sha.to_lowercase() {
+        log_line(&format!("update {version}: checksum mismatch"));
+        let _ = std::fs::remove_file(&zip);
+        return;
+    }
+    log_line(&format!("update {version} staged at {}", zip.display()));
+}
 
 fn exe_dir() -> PathBuf {
     std::env::current_exe()
@@ -127,15 +214,26 @@ fn open_window() {
 }
 
 fn main() {
+    if std::env::args().any(|arg| arg == "--version" || arg == "-V") {
+        // The windowless subsystem has no console to print to; the log is the record.
+        log_line(&format!("version {VERSION}"));
+        println!("OCBot {VERSION}");
+        return;
+    }
+
     let dir = exe_dir();
     let data_dir = std::env::var_os("APPDATA")
         .map(|appdata| PathBuf::from(appdata).join("OCBot"))
         .unwrap_or_else(|| dir.join("data"));
     let _ = std::fs::create_dir_all(&data_dir);
+    log_line(&format!("version {VERSION}"));
 
     if port_open() {
         log_line("engine already running; opening window");
         open_window();
+        // The window is up; the check runs before the launcher exits so a fresh download
+        // does not die with this process.
+        check_update(data_dir);
         return;
     }
 
@@ -174,4 +272,5 @@ fn main() {
 
     log_line("engine ready; opening window");
     open_window();
+    check_update(data_dir);
 }
