@@ -21,22 +21,23 @@ module.exports = plugin.defineApp((ctx) => {
     const Process = ctx.GetService("Process");
     const App = ctx.GetService("App");
 
-    // Setup probe: one line per step, so a throw between contributions is visible
-    // without the plugin console. Remove once the app half is trusted to load.
+    const options = App.PluginOptions ? App.PluginOptions() : {};
+    const port = Number(options.port) || DEFAULT_PORT;
+    const dataDir = App.PluginDataDir ? App.PluginDataDir() : "";
+
+    // Setup probe: one line per step, next to the engine's data, so a throw between
+    // contributions is visible without the plugin console. Remove after diagnosis.
+    const probePath = (dataDir || ".") + "\\app-probe.log";
     function probe(step) {
         try {
             Process.Spawn({
                 program: "cmd.exe",
-                args: ["/c", "echo " + step + " >> \"%TEMP%\\ocbot-app.log\""],
+                args: ["/c", "echo " + step + ">>" + probePath],
                 stderrFile: true,
             });
         } catch { /* probing must never fail setup */ }
     }
     probe("entry");
-
-    const options = App.PluginOptions ? App.PluginOptions() : {};
-    const port = Number(options.port) || DEFAULT_PORT;
-    const dataDir = App.PluginDataDir ? App.PluginDataDir() : "";
 
     let engine = null;
 
