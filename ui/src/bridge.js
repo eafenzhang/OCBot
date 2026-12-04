@@ -49,3 +49,22 @@ const bridge = {
 }
 
 if (typeof globalThis !== 'undefined') globalThis.dsBotApp = bridge
+
+// The app writes "<Bot> — DS Bot" into the document title. Keep the product name.
+try {
+  const rewrite = () => {
+    if (typeof document === 'undefined') return
+    if (document.title.endsWith('— DS Bot')) {
+      document.title = document.title.slice(0, -'— DS Bot'.length) + '— OC Bot'
+    }
+  }
+  const start = () => {
+    const el = document.querySelector('title')
+    if (el && typeof MutationObserver === 'function') {
+      new MutationObserver(rewrite).observe(el, { childList: true })
+    }
+    rewrite()
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true })
+  else start()
+} catch { /* title is cosmetic */ }

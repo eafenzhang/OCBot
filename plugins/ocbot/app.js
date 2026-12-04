@@ -25,19 +25,6 @@ module.exports = plugin.defineApp((ctx) => {
     const port = Number(options.port) || DEFAULT_PORT;
     const dataDir = App.PluginDataDir ? App.PluginDataDir() : "";
 
-    // Setup probe: one line per step, next to the engine's data, so a throw between
-    // contributions is visible without the plugin console. Remove after diagnosis.
-    const probePath = (dataDir || ".") + "\\app-probe.log";
-    function probe(step) {
-        try {
-            Process.Spawn({
-                program: "cmd.exe",
-                args: ["/c", "echo " + step + ">>" + probePath],
-                stderrFile: true,
-            });
-        } catch { /* probing must never fail setup */ }
-    }
-    probe("entry");
 
     let engine = null;
 
@@ -79,7 +66,6 @@ module.exports = plugin.defineApp((ctx) => {
     }
 
     ensure();
-    probe("engine");
 
     // The standalone window is opened by the app half itself: it is always loaded and it
     // already owns the engine. A short delay lets the engine bind before the page loads.
@@ -94,7 +80,6 @@ module.exports = plugin.defineApp((ctx) => {
                 args: ["/c", "ping -n 4 127.0.0.1 >nul & start msedge --app=" + url + " --window-size=1280,840"],
                 stderrFile: true,
             });
-            probe("window");
         } catch { /* the menu item can open it later */ }
     }
 
@@ -111,7 +96,6 @@ module.exports = plugin.defineApp((ctx) => {
         });
     }
 
-    probe("menu-before");
     ctx.AddMenubarItem({
         menu: "app",
         id: "open-window",
@@ -119,12 +103,10 @@ module.exports = plugin.defineApp((ctx) => {
         order: 900,
         run: openWindow,
     });
-    probe("menu-after");
 
     // Timers may be missing from the app sandbox: a throw here would skip every later
     // contribution, which is how the menu item went missing while the engine still ran.
     const timer = typeof setInterval === "function" ? setInterval(ensure, 10_000) : null;
-    probe(timer === null ? "timer-missing" : "timer");
 
     // Older hosts may not expose the signal; losing it only costs a clean kill.
     ctx.Disposing?.Connect?.(() => {
