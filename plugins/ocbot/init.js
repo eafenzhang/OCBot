@@ -18,6 +18,8 @@ const PANEL = "main";
 module.exports = plugin.defineWindow((ctx) => {
     const Embeds = ctx.GetService("Embeds");
     const Layout = ctx.GetService("Layout");
+    const Sessions = ctx.GetService("Sessions");
+    const Http = ctx.GetService("Http");
     const App = ctx.GetService("App");
 
     const options = App.PluginOptions ? App.PluginOptions() : {};
@@ -60,6 +62,29 @@ module.exports = plugin.defineWindow((ctx) => {
         render: (_view, props) => body(props),
     });
 
+    // The Bot works in the project this window is showing, not in the engine's install
+    // folder: tell the engine the routed session's directory before the UI loads.
+    async function syncWorkspace() {
+        let directory = "";
+        try {
+            directory = Sessions.Routed()?.directory ?? "";
+        } catch {
+            return;
+        }
+        if (directory === "") return;
+        try {
+            await Http.FetchAsync({
+                url: base + "/internal/workspace",
+                method: "POST",
+                headers: token ? { authorization: "Bearer " + token } : {},
+                json: { directory },
+                timeout: 10,
+            });
+        } catch {
+            /* the Bot keeps its previous workspace */
+        }
+    }
+
     async function open() {
         if (state.opening) return;
         state.opening = true;
@@ -71,6 +96,7 @@ module.exports = plugin.defineWindow((ctx) => {
                 state.error = "This build has no embedded web engine; OC Bot cannot render.";
                 return;
             }
+            await syncWorkspace();
             if (state.embed === null) {
                 state.embed = await Embeds.CreateAsync({ url: entry, width: 960, height: 800, title: "OC Bot" });
             } else {

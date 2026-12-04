@@ -48,12 +48,12 @@ export function createTeam({ dataDir, opencode, log }) {
   // Two requests at boot (state and chat) would otherwise create two sessions.
   let ensuring = null
 
-  function ensure() {
-    ensuring ??= doEnsure().finally(() => { ensuring = null })
+  function ensure(workspace) {
+    ensuring ??= doEnsure(workspace).finally(() => { ensuring = null })
     return ensuring
   }
 
-  async function doEnsure() {
+  async function doEnsure(workspace) {
     if (state.bots.length > 0) {
       // A saved session may have been deleted outside OC Bot; rebind instead of failing.
       const current = state.bots[0]
@@ -67,7 +67,7 @@ export function createTeam({ dataDir, opencode, log }) {
       }
     }
 
-    const directory = process.env.OCBOT_WORKSPACE || process.cwd()
+    const directory = workspace || process.env.OCBOT_WORKSPACE || process.cwd()
     const session = await opencode.createSession({ location: { directory } })
     if (!session?.id) throw new Error('opencode returned no session id')
     const id = `bot_${randomBytes(4).toString('hex')}`
@@ -77,6 +77,7 @@ export function createTeam({ dataDir, opencode, log }) {
       role: 'Main',
       color: COLORS[0],
       sessionId: session.id,
+      workspace: directory,
       createdAt: Date.now(),
     }]
     state.mainBotId = id
@@ -86,7 +87,7 @@ export function createTeam({ dataDir, opencode, log }) {
   }
 
   async function createBot({ name, role, color } = {}) {
-    const directory = process.env.OCBOT_WORKSPACE || process.cwd()
+    const directory = state.bots[0]?.workspace || process.env.OCBOT_WORKSPACE || process.cwd()
     const session = await opencode.createSession({ location: { directory } })
     const id = `bot_${randomBytes(4).toString('hex')}`
     const entry = {
@@ -95,6 +96,7 @@ export function createTeam({ dataDir, opencode, log }) {
       role: String(role || 'Member'),
       color: String(color || COLORS[state.bots.length % COLORS.length]),
       sessionId: session.id,
+      workspace: directory,
       createdAt: Date.now(),
     }
     state.bots.push(entry)

@@ -48,6 +48,10 @@ Windows 上 `<data>` 由 `rune-opencode` 这个 app id 决定；`scripts/install
 > `ui.embed` 因此只剩十几像素宽。面板的 `PanelProps` 会给出真实的窗格宽高，
 > 是当前可靠的宿主；窗口等尺寸问题解决后再切回。
 
+打开面板时，插件把当前 Rune 会话的目录（`Sessions.Routed().directory`）发给引擎的
+`POST /internal/workspace`；引擎用 `POST /api/session/{id}/move` 把 Bot 的会话移到该项目，
+并记进 `team.json`。否则 Bot 会落在引擎的安装目录里干活。
+
 ### 3.2 辅助窗口（已实现过，暂不启用）
 
 ```

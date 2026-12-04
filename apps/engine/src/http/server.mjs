@@ -2,6 +2,7 @@
 // DS Bot's relative fetches and cookies work unchanged.
 
 import { createServer } from 'node:http'
+import { statSync } from 'node:fs'
 import { createHandlers, handleBot } from '../routes/bot.mjs'
 import { createFeed } from '../routes/feed.mjs'
 import { connectSession } from '../routes/session.mjs'
@@ -48,6 +49,34 @@ export function startServer(config, { log }) {
       else res.end()
     })
   })
+
+  // The plugin tells the engine which project its window is showing. The Bot's own
+  // session moves there, so its tools work in the user's project rather than the
+  // engine's install folder.
+  async function setWorkspace(directory) {
+    const clean = String(directory ?? '').trim()
+    if (clean === '') return { ok: false, message: 'Missing directory' }
+    try {
+      if (!statSync(clean).isDirectory()) return { ok: false, message: 'Not a directory' }
+    } catch {
+      return { ok: false, message: 'Directory does not exist' }
+    }
+
+    await team.ensure(clean)
+    const main = team.main()
+    if (!main) return { ok: false, message: 'No bot yet' }
+    if (main.workspace === clean) return { ok: true, directory: clean }
+
+    try {
+      await opencode.moveSession(main.sessionId, clean)
+    } catch (error) {
+      return { ok: false, message: error?.message ?? 'Session move failed' }
+    }
+    main.workspace = clean
+    team.save()
+    feed.emit('live', { key: 'workspace-' + Date.now() })
+    return { ok: true, directory: clean }
+  }
 
   async function handle(req, res) {
     const url = new URL(req.url ?? '/', `http://${req.headers.host ?? '127.0.0.1'}`)
@@ -104,6 +133,15 @@ export function startServer(config, { log }) {
 
     if (path.startsWith('/internal/')) {
       if (!authed) return sendJson(res, fail('Unauthorized', 'bot/refused'), 401)
+
+      if (path === '/internal/workspace' && req.method === 'POST') {
+        const body = await readJson(req)
+        if (body === undefined) return sendJson(res, fail('Invalid JSON body', 'bot/invalid'))
+        const result = await setWorkspace(body.directory)
+        if (!result.ok) return sendJson(res, fail(result.message, 'bot/invalid'))
+        return sendJson(res, { ok: true, value: { directory: result.directory } })
+      }
+
       // TODO(P1): notify / badge / drag / open-in-app, forwarded to the shell channel.
       return sendJson(res, fail('Not implemented', 'bot/not-implemented'))
     }
