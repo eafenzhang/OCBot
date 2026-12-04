@@ -29,7 +29,10 @@
 - [x] 真流式：订阅 opencode `/api/event` 的 `session.text.delta`，发 `assistant-stream` 帧
 - [x] 模型目录：`/api/config` → `state.models`，`update-bot` 切换 opencode session 模型
 - [x] 装进真实 Rune 插件目录（`%APPDATA%\rune-opencode\plugins\ocbot`，重启后验收信任提示）
-- [ ] 审批 / 提问 / 附件
+- [x] 审批：`permission.asked` → `state.work.approvals` → `approval-answer`（已在面板点击「允许一次」实测）
+- [ ] 提问 / 表单（`session.form.*`）
+- [ ] 工具卡片（read / execute / edit 的过程）
+- [ ] `Always allow`（opencode 的 `save` 范围）
 
 **验收**：`mod+shift+o` 打开 OC Bot 窗口，能发消息并看到流式回复。
 

@@ -63,10 +63,13 @@ export function buildState(team, { model, models = [], approvals = [] } = {}) {
     if (fallback !== undefined) list.unshift(fallback)
   }
 
+  // `pull.js` only applies `work` when `liveKey` changes; a new approval must move it.
+  const approvalKey = approvals.map((entry) => entry.id).join(',')
+
   return {
     revision: team.revision,
     modelsKey: ref ?? 'none',
-    liveKey: `rev-${team.revision}`,
+    liveKey: `rev-${team.revision}:a${approvalKey}`,
     mainBotId: main?.id ?? null,
     mainBotIds: main ? [main.id] : [],
     bots,
