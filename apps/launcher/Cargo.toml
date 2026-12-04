@@ -1,0 +1,10 @@
+[package]
+name = "ocbot-launcher"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "OCBot"
+path = "src/main.rs"

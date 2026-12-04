@@ -58,6 +58,17 @@ async function main() {
 
   process.on('SIGINT', () => void shutdown('SIGINT'))
   process.on('SIGTERM', () => void shutdown('SIGTERM'))
+
+  // A launcher-started engine outlives its launcher. It ends itself once no window has
+  // been connected and no request has arrived for OCBOT_IDLE_EXIT_SECONDS.
+  const idleSeconds = Number(process.env.OCBOT_IDLE_EXIT_SECONDS ?? 0)
+  if (Number.isFinite(idleSeconds) && idleSeconds > 0) {
+    setInterval(() => {
+      if (app.activity.sse === 0 && Date.now() - app.activity.last > idleSeconds * 1000) {
+        void shutdown('idle')
+      }
+    }, 30_000)
+  }
   // No stdin-EOF suicide: a plugin-spawned child has stdin closed from the start, and
   // an immediate EOF made the engine exit right after binding. Both hosts kill the
   // child when they go away (the shell's supervisor, the plugin's Process handle).

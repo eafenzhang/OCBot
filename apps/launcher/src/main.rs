@@ -1,0 +1,175 @@
+//! OC Bot launcher.
+//!
+//! The product's UI is a web app served by `ocbot-engine`; the window is Edge in app
+//! mode. So the "program" is only this: make sure the engine runs, then open the window.
+//! No Rune, no CEF, no tray yet.
+//!
+//! Behaviour:
+//! - If something already listens on the fixed loopback port, reuse it.
+//! - Otherwise start `ocbot-engine.exe` detached (it outlives this process) and wait for
+//!   the port, then open Edge.
+//! - The engine exits on its own after a long idle period, so closing the window leaves
+//!   no permanent background process.
+
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+use std::net::{SocketAddr, TcpStream};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+// 47832: the Rune plugin keeps 47831, so both distributions can run side by side.
+const PORT: u16 = 47832;
+const READY_TIMEOUT: Duration = Duration::from_secs(20);
+
+fn exe_dir() -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|path| path.parent().map(PathBuf::from))
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn first_existing(paths: &[PathBuf]) -> Option<PathBuf> {
+    paths.iter().find(|path| path.is_file()).cloned()
+}
+
+fn log_line(message: &str) {
+    let Some(appdata) = std::env::var_os("APPDATA") else { return };
+    let dir = PathBuf::from(appdata).join("OCBot");
+    let _ = std::fs::create_dir_all(&dir);
+    let line = format!("{} {}\n", timestamp(), message);
+    use std::io::Write;
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("launcher.log")) {
+        let _ = file.write_all(line.as_bytes());
+    }
+}
+
+fn timestamp() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn port_open() -> bool {
+    let addr = SocketAddr::from(([127, 0, 0, 1], PORT));
+    TcpStream::connect_timeout(&addr, Duration::from_millis(250)).is_ok()
+}
+
+fn wait_for_port(timeout: Duration) -> bool {
+    let start = Instant::now();
+    while start.elapsed() < timeout {
+        if port_open() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    false
+}
+
+fn start_engine(engine: &PathBuf, data_dir: &PathBuf, ui_dir: &PathBuf) -> std::io::Result<()> {
+    let mut command = Command::new(engine);
+    command
+        .env("OCBOT_HOST", "127.0.0.1")
+        .env("OCBOT_PORT", PORT.to_string())
+        .env("OCBOT_DATA_DIR", data_dir)
+        .env("OCBOT_UI_DIR", ui_dir)
+        .env("OCBOT_IDLE_EXIT_SECONDS", "900")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW | DETACHED_PROCESS: no console, and it outlives this process.
+        command.creation_flags(0x0800_0000 | 0x0000_0008);
+    }
+
+    command.spawn().map(|_| ())
+}
+
+fn find_edge() -> Option<PathBuf> {
+    let mut roots = Vec::new();
+    for key in ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"] {
+        if let Some(root) = std::env::var_os(key) {
+            roots.push(PathBuf::from(root));
+        }
+    }
+    for root in roots {
+        let candidate = root
+            .join("Microsoft")
+            .join("Edge")
+            .join("Application")
+            .join("msedge.exe");
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+fn open_window() {
+    let url = format!("http://127.0.0.1:{PORT}/");
+    // Spawn the browser directly: routing "start" through cmd mangles its empty-title
+    // quotes. Edge lives at a known App Paths location on every Windows install.
+    let program = find_edge().unwrap_or_else(|| PathBuf::from("msedge.exe"));
+    match Command::new(&program)
+        .arg(format!("--app={url}"))
+        .arg("--window-size=1280,840")
+        .spawn()
+    {
+        Ok(child) => log_line(&format!("window opened by {} (pid {})", program.display(), child.id())),
+        Err(error) => log_line(&format!("window failed ({}): {error}", program.display())),
+    }
+}
+
+fn main() {
+    let dir = exe_dir();
+    let data_dir = std::env::var_os("APPDATA")
+        .map(|appdata| PathBuf::from(appdata).join("OCBot"))
+        .unwrap_or_else(|| dir.join("data"));
+    let _ = std::fs::create_dir_all(&data_dir);
+
+    if port_open() {
+        log_line("engine already running; opening window");
+        open_window();
+        return;
+    }
+
+    let engine = first_existing(&[
+        dir.join("ocbot-engine.exe"),
+        dir.join("resources").join("ocbot-engine.exe"),
+    ])
+    .or_else(|| {
+        // Development fallback: the repo's engine entry next to this binary.
+        Some(dir.join("ocbot-engine.exe"))
+    });
+
+    let ui_dir = first_existing(&[dir.join("resources").join("ui").join("index.html"), dir.join("ui").join("index.html")])
+        .and_then(|path| path.parent().map(PathBuf::from))
+        .unwrap_or_else(|| dir.join("resources").join("ui"));
+
+    let Some(engine) = engine else {
+        log_line("ocbot-engine.exe not found");
+        return;
+    };
+    if !engine.is_file() {
+        log_line(&format!("engine missing at {}", engine.display()));
+        return;
+    }
+
+    log_line(&format!("starting {} with ui {}", engine.display(), ui_dir.display()));
+    if let Err(error) = start_engine(&engine, &data_dir, &ui_dir) {
+        log_line(&format!("engine spawn failed: {error}"));
+        return;
+    }
+
+    if !wait_for_port(READY_TIMEOUT) {
+        log_line("engine did not open its port in time");
+        return;
+    }
+
+    log_line("engine ready; opening window");
+    open_window();
+}

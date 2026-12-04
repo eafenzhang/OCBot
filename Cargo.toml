@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
   "apps/shell",
+  "apps/launcher",
   "crates/ocbot-engine-host",
   "crates/ocbot-surface",
 ]

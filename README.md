@@ -52,6 +52,7 @@ pwsh scripts/fetch-third-party.ps1   # 拉取 DS-Bot 与 opencode-rune 源码到
 pwsh scripts/bootstrap.ps1           # 检查工具链并安装依赖
 pwsh scripts/dev.ps1                 # 启动引擎（UI 构建产物存在时一并托管）
 pwsh scripts/install-plugin.ps1      # 可选：装进已安装的 OpenCode (Rune)
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1   # 独立程序 + zip
 cargo build -p ocbot-engine-host -p ocbot-surface -p ocbot-shell
 ```
 
@@ -61,6 +62,7 @@ cargo build -p ocbot-engine-host -p ocbot-surface -p ocbot-shell
 - [api/bot ↔ opencode 映射](docs/api-mapping.md)
 - [UI 契约与桥接垫片](docs/ui-contract.md)
 - [插件模式](docs/plugin-mode.md)
+- [打包与分发](docs/packaging.md)
 - [路线图](docs/roadmap.md)
 - [ADR-0001 技术栈](docs/adr/0001-stack.md)
 

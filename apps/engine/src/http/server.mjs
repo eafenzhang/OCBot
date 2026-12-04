@@ -49,6 +49,10 @@ export function startServer(config, { log }) {
   })
   const handlers = createHandlers({ team, opencode, catalog, approvals, forms, log, feed })
   const ctx = { config, log, feed, opencode, hub, catalog, team, approvals, forms, handlers }
+
+  // Liveness for the idle exit: requests keep the engine alive, and open SSE streams
+  // (a visible window) keep it alive even when it is otherwise quiet.
+  const activity = { last: Date.now(), sse: 0 }
   const authEnabled = config.token !== ''
 
   const server = createServer((req, res) => {
@@ -88,6 +92,7 @@ export function startServer(config, { log }) {
   }
 
   async function handle(req, res) {
+    activity.last = Date.now()
     const url = new URL(req.url ?? '/', `http://${req.headers.host ?? '127.0.0.1'}`)
     const path = url.pathname
 
@@ -125,6 +130,8 @@ export function startServer(config, { log }) {
       const after = Number.parseInt(url.searchParams.get('after') ?? '', 10)
       const lastId = req.headers['last-event-id']
       const parsed = parseLastEventId(lastId)
+      activity.sse += 1
+      req.on('close', () => { activity.sse = Math.max(0, activity.sse - 1) })
       feed.connect(req, res, {
         after: Number.isFinite(after) ? after : parsed?.seq,
         boot: url.searchParams.get('boot') ?? parsed?.boot,
@@ -136,6 +143,8 @@ export function startServer(config, { log }) {
       if (!authed) return sendText(res, 'unauthorized', 401)
       const id = url.searchParams.get('id')
       if (!id) return sendJson(res, fail('Missing session id', 'bot/invalid'), 400)
+      activity.sse += 1
+      req.on('close', () => { activity.sse = Math.max(0, activity.sse - 1) })
       connectSession(req, res, { id, after: Number.parseInt(url.searchParams.get('after') ?? '0', 10) || 0, ctx })
       return
     }
@@ -165,6 +174,7 @@ export function startServer(config, { log }) {
   return {
     server,
     feed,
+    activity,
     listen: () => new Promise((resolve, reject) => {
       server.once('error', reject)
       server.listen(config.port, config.host, () => {

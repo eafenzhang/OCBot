@@ -7,7 +7,7 @@
 
 import { spawn } from 'node:child_process'
 import { existsSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 
 const HANDSHAKE_MS = 20_000
@@ -15,6 +15,10 @@ const HANDSHAKE_MS = 20_000
 const candidates = () => {
   const list = []
   if (process.env.OCBOT_OPENCODE_BIN) list.push(process.env.OCBOT_OPENCODE_BIN)
+  // A packaged OC Bot carries the CLI beside the engine so it needs no Rune install.
+  const appDir = dirname(process.execPath)
+  list.push(join(appDir, 'opencode-cli.exe'))
+  list.push(join(appDir, 'resources', 'opencode', 'opencode-cli.exe'))
   if (process.env.LOCALAPPDATA) {
     list.push(join(process.env.LOCALAPPDATA, 'Programs', 'OpenCode Rune', 'opencode-cli.exe'))
   }

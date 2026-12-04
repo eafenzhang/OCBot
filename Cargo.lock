@@ -7,6 +7,10 @@ name = "ocbot-engine-host"
 version = "0.0.0"
 
 [[package]]
+name = "ocbot-launcher"
+version = "0.0.0"
+
+[[package]]
 name = "ocbot-shell"
 version = "0.0.0"
 dependencies = [
