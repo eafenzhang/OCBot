@@ -50,7 +50,7 @@ export function botView(bot, model) {
   }
 }
 
-export function buildState(team, { model, models = [] } = {}) {
+export function buildState(team, { model, models = [], approvals = [] } = {}) {
   const ref = modelRefOf(model)
   const bots = team.state.bots.map((bot) => botView(bot, ref ?? bot.model))
   const main = team.main()
@@ -78,5 +78,18 @@ export function buildState(team, { model, models = [] } = {}) {
     botTails: {},
     models: list,
     prefs: team.state.prefs ?? {},
+    // The sidebar, header and approval cards read this map directly.
+    work: {
+      approvals,
+      waiting: {},
+      bots: {},
+      agents: {},
+      rooms: {},
+      delegations: {},
+      turns: {},
+      steered: {},
+      paused: [],
+      canBackground: {},
+    },
   }
 }

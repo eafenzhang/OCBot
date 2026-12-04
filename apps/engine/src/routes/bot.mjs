@@ -16,7 +16,7 @@ export const MVP_ENDPOINTS = new Set([
 ])
 
 export function createHandlers(ctx) {
-  const { team, opencode, catalog } = ctx
+  const { team, opencode, catalog, approvals } = ctx
 
   const resolveBot = (id) => {
     if (typeof id === 'string' && id !== '') {
@@ -45,6 +45,8 @@ export function createHandlers(ctx) {
   const handlers = new Map([
     ['state', async () => {
       await team.ensure()
+      const main = team.main()
+      if (main) await approvals.sync(main.sessionId)
       const models = await catalog.list()
       let model = await mainModel()
 
@@ -69,7 +71,7 @@ export function createHandlers(ctx) {
         }
       }
 
-      return buildState(team, { model, models })
+      return buildState(team, { model, models, approvals: approvals.view() })
     }],
 
     ['chat', async (body) => {
@@ -112,6 +114,15 @@ export function createHandlers(ctx) {
       if (!bot) return { interrupted: false }
       const answer = await opencode.interrupt(bot.sessionId)
       return { interrupted: answer?.interrupted !== false }
+    }],
+
+    ['approval-answer', async (body) => {
+      const target = approvals.answer(body.id, body.choice)
+      if (target === undefined) return fail('This approval is no longer open', 'bot/stale')
+      await opencode.replyPermission(target.sessionId, target.requestId, target.decision)
+      approvals.drop(body.id)
+      ctx.feed.emit('live', { key: `approvals-${Date.now()}` })
+      return true
     }],
 
     ['models', async () => {

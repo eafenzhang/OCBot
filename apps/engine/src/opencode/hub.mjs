@@ -5,13 +5,16 @@
 const MIN_BACKOFF_MS = 500
 const MAX_BACKOFF_MS = 5000
 
-export function createHub({ opencode, log }) {
+export function createHub({ opencode, log, onEvent }) {
   const subscribers = new Map()
   let stopped = false
   let controller = null
   let backoff = MIN_BACKOFF_MS
 
   const dispatch = (event) => {
+    if (onEvent !== undefined) {
+      try { onEvent(event) } catch (error) { log('warn', 'hub listener failed', { message: error?.message }) }
+    }
     const sessionId = event?.data?.sessionID
     if (typeof sessionId !== 'string') return
     const set = subscribers.get(sessionId)

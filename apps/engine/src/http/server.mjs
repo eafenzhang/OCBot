@@ -9,6 +9,7 @@ import { serveStatic } from '../routes/static.mjs'
 import { createOpencodeClient } from '../opencode/client.mjs'
 import { createHub } from '../opencode/hub.mjs'
 import { createCatalog } from '../domain/catalog.mjs'
+import { createApprovals } from '../domain/approvals.mjs'
 import { createTeam } from '../domain/team.mjs'
 import { fail, sendJson, sendText } from './envelope.mjs'
 
@@ -18,14 +19,26 @@ const COOKIE = 'ocbot'
 export function startServer(config, { log }) {
   const feed = createFeed()
   const opencode = createOpencodeClient(config.opencode)
-  const hub = createHub({ opencode, log })
   const catalog = createCatalog({ opencode, log })
   // Warm it while the window is still loading: a fresh server answers with an empty
   // provider list for a few seconds, and the first `state` should not wait for it.
   void catalog.list()
   const team = createTeam({ dataDir: config.dataDir, opencode, log })
-  const handlers = createHandlers({ team, opencode, catalog, log, feed })
-  const ctx = { config, log, feed, opencode, hub, catalog, team, handlers }
+  const approvals = createApprovals({ team, opencode, log })
+  const hub = createHub({
+    opencode,
+    log,
+    onEvent: (event) => {
+      approvals.handle(event)
+      // A waiting approval is part of `state.work`; a window only re-pulls state on a
+      // feed frame, so the change has to be announced.
+      if (event?.type === 'permission.asked' || event?.type === 'permission.replied') {
+        feed.emit('live', { key: 'approvals-' + Date.now() })
+      }
+    },
+  })
+  const handlers = createHandlers({ team, opencode, catalog, approvals, log, feed })
+  const ctx = { config, log, feed, opencode, hub, catalog, team, approvals, handlers }
   const authEnabled = config.token !== ''
 
   const server = createServer((req, res) => {
