@@ -47,21 +47,27 @@ const toolResultContent = (state) => {
 
 // The same history as DSH-shaped session events, which is what the follow stream carries.
 // `seq` is ours and only has to be monotonic per session.
-export function projectEvents(messages, startSeq = 0) {
+//
+// A caller that reads a sliding window (the newest N messages) must keep the numbers it
+// already handed out: otherwise a window that moved by one renumbers everything, the UI
+// sees no new seq and stops updating. `numbering` supplies that memory — see
+// domain/history.mjs.
+export function projectEvents(messages, startSeq = 0, numbering) {
   const events = []
   let turn = 0
   let seq = startSeq
 
-  const push = (type, data, time) => events.push({ seq: seq++, type, time, data })
+  const push = (key, type, data, time) =>
+    events.push({ seq: numbering ? numbering.seq(key) : seq++, type, time, data })
 
   for (const message of messages) {
     const time = timeOf(message)
     if (message?.type === 'user') {
-      turn += 1
+      turn = numbering ? numbering.turn(message, turn + 1) : turn + 1
       const text = textOf(message)
-      push('turn/start', { turn }, time)
+      push(`${message.id}:turn`, 'turn/start', { turn }, time)
       if (text !== '') {
-        push('user/message', {
+        push(`${message.id}:text`, 'user/message', {
           role: 'user',
           content: [{ type: 'text', text }],
           source: { kind: 'user' },
@@ -71,10 +77,12 @@ export function projectEvents(messages, startSeq = 0) {
     }
     if (message?.type !== 'assistant') continue
 
+    turn = numbering ? numbering.turn(message, turn) : turn
     const content = Array.isArray(message.content) ? message.content : []
-    for (const block of content) {
+    for (const [index, block] of content.entries()) {
+      const at = `${message.id}:${index}`
       if (block?.type === 'text' && typeof block.text === 'string' && block.text.trim() !== '') {
-        push('assistant/message', {
+        push(at, 'assistant/message', {
           turn,
           step: 0,
           message: { role: 'assistant', content: [{ type: 'text', text: block.text }] },
@@ -83,13 +91,13 @@ export function projectEvents(messages, startSeq = 0) {
       }
 
       if (block?.type !== 'tool') continue
-      const callId = typeof block.id === 'string' && block.id !== '' ? block.id : `tool-${seq}`
+      const callId = typeof block.id === 'string' && block.id !== '' ? block.id : `tool-${at}`
       const name = typeof block.name === 'string' ? block.name : 'tool'
       // A question tool's own card is the form card; showing the tool call too would
       // duplicate it (and it often settles as an error after the form is answered).
       if (name === 'question' || name === 'ask_user') continue
       const state = block.state ?? {}
-      push('tool/call', {
+      push(`${at}:call`, 'tool/call', {
         turn,
         step: 0,
         callId,
@@ -99,7 +107,7 @@ export function projectEvents(messages, startSeq = 0) {
 
       if (state.status === 'completed' || state.status === 'error') {
         const result = toolResultContent(state)
-        push('tool/result', {
+        push(`${at}:result`, 'tool/result', {
           turn,
           step: 0,
           callId,

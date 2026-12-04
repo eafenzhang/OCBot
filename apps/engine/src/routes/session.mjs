@@ -8,10 +8,16 @@
 // The UI owns the frame protocol (app/ui/src/api.js + session-log.js): every payload is
 // an SSE `frame` event whose `type` is `snapshot`, `event` or `assistant-stream`.
 
-import { messageText, projectEvents } from '../domain/project.mjs'
+import { messageText } from '../domain/project.mjs'
 
 const IDLE_POLL_MS = 1000
 const KEEPALIVE_MS = 25_000
+
+// The window may start mid-conversation; the turn count is the highest one it carries.
+const turnsIn = (events) =>
+  events.reduce((max, event) => (
+    event.type === 'turn/start' ? Math.max(max, Number(event.data?.turn ?? -1) + 1) : max
+  ), 0)
 
 export function connectSession(req, res, { id, ctx }) {
   const { opencode, hub } = ctx
@@ -128,10 +134,9 @@ export function connectSession(req, res, { id, ctx }) {
 
   const poll = async () => {
     if (closed) return
-    let messages
+    let view
     try {
-      const page = await opencode.listMessages(id, '?limit=200&order=asc')
-      messages = page.data ?? []
+      view = await ctx.history.view(id)
     } catch (error) {
       if (error?.status === 404) {
         write('error', { code: 'bot/not-found', message: 'Session not found' })
@@ -141,18 +146,14 @@ export function connectSession(req, res, { id, ctx }) {
       return
     }
 
-    // Committed history only: a running assistant message has no `time.completed`;
-    // its text arrives as assistant-stream frames instead.
-    const committed = messages.filter((m) => m?.type !== 'assistant' || m?.time?.completed)
     // The commit is the authoritative end of a reply: close the writing block even if
     // the execution event was missed (reconnect, event gap, a server that ended quietly).
-    if (active !== null && committed.some((m) => m?.id === active.attemptId)) finishStream()
-    const events = projectEvents(committed)
-    const fresh = events.filter((event) => event.seq > lastSeq)
-    for (const event of fresh) frame({ type: 'event', event })
-    lastSeq = Math.max(lastSeq, ...events.map((event) => event.seq), -1)
-    committedTurn = committed.filter((m) => m?.type === 'user').length
-
+    if (active !== null && view.ids.has(active.attemptId)) finishStream()
+    for (const event of view.events) {
+      if (event.seq > lastSeq) frame({ type: 'event', event })
+    }
+    lastSeq = Math.max(lastSeq, -1, ...view.events.map((event) => event.seq))
+    committedTurn = Math.max(committedTurn, turnsIn(view.events))
   }
 
   const schedule = () => {
@@ -164,24 +165,23 @@ export function connectSession(req, res, { id, ctx }) {
   }
 
   const snapshot = async () => {
-    let messages = []
+    let view
     try {
-      const page = await opencode.listMessages(id, '?limit=200&order=asc')
-      messages = page.data ?? []
+      // Opening a chat reads its whole log once; polling below stays on the newest page.
+      view = await ctx.history.view(id, { full: true })
     } catch (error) {
       write('error', { code: error?.status === 404 ? 'bot/not-found' : 'bot/error', message: error?.message ?? 'Session read failed' })
       close()
       return
     }
 
-    const committed = messages.filter((m) => m?.type !== 'assistant' || m?.time?.completed)
-    const events = projectEvents(committed)
+    const events = view.events
     lastSeq = Math.max(-1, ...events.map((event) => event.seq))
-    committedTurn = committed.filter((m) => m?.type === 'user').length
+    committedTurn = turnsIn(events)
     streamRevision = 0
 
-    const running = messages.at(-1)
-    const streaming = running?.type === 'assistant' && !running?.time?.completed
+    const running = view.running
+    const streaming = running !== null
     const partial = streaming ? messageText(running) : ''
 
     frame({
@@ -189,7 +189,7 @@ export function connectSession(req, res, { id, ctx }) {
       header: { id },
       cursor: lastSeq,
       records: events.map((event) => ({ event })),
-      hasMore: false,
+      hasMore: view.hasMore,
       projections: null,
       assistantStream: {
         revision: 0,

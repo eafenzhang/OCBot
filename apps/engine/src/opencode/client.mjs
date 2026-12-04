@@ -9,12 +9,19 @@ export function createOpencodeClient({ url, auth }) {
     const headers = { accept: 'application/json' }
     if (auth) headers.authorization = auth
     if (body !== undefined) headers['content-type'] = 'application/json'
-    const response = await fetch(`${base}${path}`, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal,
-    })
+    // A dead opencode is a different failure from a bad request: callers map
+    // `opencode/network` to bot/unavailable so the window can say "engine offline".
+    let response
+    try {
+      response = await fetch(`${base}${path}`, {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal,
+      })
+    } catch (error) {
+      throw Object.assign(new Error('opencode is unreachable'), { code: 'opencode/network', cause: error })
+    }
     if (!response.ok) {
       const detail = await response.text().catch(() => '')
       throw Object.assign(new Error(`opencode ${method} ${path} -> ${response.status}`), {

@@ -5,7 +5,6 @@
 import { dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 import { NOT_IMPLEMENTED, UNSUPPORTED, fail } from '../http/envelope.mjs'
-import { projectMessages } from '../domain/project.mjs'
 import { botView, buildState, modelRefOf } from '../domain/state.mjs'
 
 // DS Bot's own services: secrets, connectors, mail, phone pairing, IM bridges, its open
@@ -39,6 +38,9 @@ export function createHandlers(ctx) {
       if (direct) return direct
       const bySession = team.state.bots.find((bot) => bot.sessionId === id)
       if (bySession) return bySession
+      // An earlier part of a Bot's chat is still one of its sessions.
+      const byPart = team.state.bots.find((bot) => Array.isArray(bot.parts) && bot.parts.includes(id))
+      if (byPart) return byPart
     }
     return team.main()
   }
@@ -96,19 +98,33 @@ export function createHandlers(ctx) {
       await team.ensure()
       const bot = resolveBot(body.botId)
       if (!bot) throw Object.assign(new Error('Unknown Bot'), { code: 'bot/not-found' })
-      const page = await opencode.listMessages(bot.sessionId, '?limit=100&order=asc')
+      const view = await ctx.history.view(bot.sessionId)
       return {
         sessionId: bot.sessionId,
-        items: projectMessages(page.data ?? []),
+        items: view.items,
         cursor: null,
       }
     }],
 
-    ['earlier', async () => {
-      // The follow snapshot already carries the whole log. Returning it here again is
-      // what made the window draw the same turns twice (once in "earlier", once in the
-      // main flow). Real paging comes with the part cursor; until then this is empty.
-      return { items: [], cursor: null }
+    // Earlier history in DS Bot is a page of an older part: a Bot's chat is one session per
+    // part, and the window the follow stream carries is always the newest part. The cursor
+    // is { part: index } into the Bot's parts, oldest first.
+    ['earlier', async (body) => {
+      await team.ensure()
+      const bot = resolveBot(body.sessionId) ?? team.main()
+      if (!bot) return { items: [], btw: [], cursor: null }
+      const parts = Array.isArray(bot.parts) && bot.parts.length > 0 ? bot.parts : [bot.sessionId]
+      const current = Math.max(0, parts.indexOf(body.sessionId) >= 0 ? parts.indexOf(body.sessionId) : parts.length - 1)
+      const requested = Number.isInteger(body.cursor?.part) ? body.cursor.part : current - 1
+      if (requested < 0 || requested >= parts.length) return { items: [], btw: [], cursor: null }
+      const view = await ctx.history.view(parts[requested]).catch(() => null)
+      if (view === null) return { items: [], btw: [], cursor: null }
+      return {
+        partIndex: requested,
+        items: view.items,
+        btw: [],
+        cursor: requested > 0 ? { part: requested - 1 } : null,
+      }
     }],
 
     ['send', async (body) => {
@@ -247,7 +263,9 @@ export async function handleBot({ endpoint, payload }, ctx) {
       return { ok: true, value }
     } catch (error) {
       ctx.log('error', 'endpoint failed', { endpoint, message: error?.message, code: error?.code })
-      if (error?.code === 'opencode/http') return fail('opencode is unavailable', 'bot/unavailable')
+      if (error?.code === 'opencode/http' || error?.code === 'opencode/network') {
+        return fail('opencode is unavailable', 'bot/unavailable')
+      }
       if (error?.code === 'bot/not-found') return fail(error.message, 'bot/not-found')
       return fail(error?.message ?? 'Request failed', 'bot/internal')
     }
