@@ -21,7 +21,8 @@
 - 附件：`stage-image` `stage-file` `file-text`；图片带预览、文件带卡片
 - 模型：`providers` 列表、`provider-key` 保存（opencode credential）、`efforts` 推理强度并落到 model variant
 - 工作区：`workspace-list` `workspace-read` `workspace-watch`（路径逃逸被拒）
-- 群聊：创建/删除、`everyone` 模式、`admin` 模式 + `@点名`、实时追加、群记录持久化
+- 群聊：创建/删除、`everyone` 模式、`admin` 模式 + `@点名`、实时追加、群记录持久化、
+  群搜索（`Ctrl+Shift+F`）、群设置页（改名/公告/模式/成员/背景/删除）、群待办接口
 
 ### 界面（构建期裁剪 third_party，不改进源码）
 
@@ -35,7 +36,7 @@
 | 问题 | 影响 | 位置 |
 | --- | --- | --- |
 | 群聊从输入框发送时乐观气泡不消失 | 短暂出现两条、一条停在“发送中…”，重开即恢复 | 客户端主动消息匹配 |
-| 群聊 P3 未做 | 没有群待办、群搜索、管理员未点名提示 | `group-chat.md` |
+| 群聊 P3 收尾 | 管理员未点名提示、待办的界面入口 | `group-chat.md` |
 | 终端未做 | 右栏终端页无数据 | 需 PTY + 右栏入口设计 |
 | 用量台账未做 | 无 token/花费统计 | 需按小时账本 |
 | 子会话视图未做 | 子 agent 过程只在工具卡里可见 | classic UI 依赖 |
