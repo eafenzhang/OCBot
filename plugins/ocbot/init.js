@@ -16,7 +16,6 @@ module.exports = plugin.defineWindow((ctx) => {
     const Layout = ctx.GetService("Layout");
     const Sessions = ctx.GetService("Sessions");
     const Http = ctx.GetService("Http");
-    const Process = ctx.GetService("Process");
     const App = ctx.GetService("App");
 
     const options = App.PluginOptions ? App.PluginOptions() : {};
@@ -115,6 +114,8 @@ module.exports = plugin.defineWindow((ctx) => {
     async function openWindow() {
         await syncWorkspace();
         const url = token ? `${base}/?token=${encodeURIComponent(token)}` : base + "/";
+        // Resolve it here, not at setup: a missing service must not abort the whole half.
+        const Process = ctx.GetService("Process");
         Process.Spawn({
             program: "cmd.exe",
             args: ["/c", "start", "", "msedge", "--app=" + url, "--window-size=1280,840"],
@@ -141,7 +142,7 @@ module.exports = plugin.defineWindow((ctx) => {
         description: "Show OC Bot in a standalone window",
         group: "View",
         order: 901,
-        bind: "mod+shift+alt+o",
+        bind: "mod+shift+j",
         run: () => {
             task.spawn(openWindow);
         },
