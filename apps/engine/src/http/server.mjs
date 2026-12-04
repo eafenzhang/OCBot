@@ -11,6 +11,7 @@ import { createOpencodeClient } from '../opencode/client.mjs'
 import { createHub } from '../opencode/hub.mjs'
 import { createCatalog } from '../domain/catalog.mjs'
 import { createApprovals } from '../domain/approvals.mjs'
+import { createForms } from '../domain/forms.mjs'
 import { createTeam } from '../domain/team.mjs'
 import { fail, sendJson, sendText } from './envelope.mjs'
 
@@ -26,20 +27,28 @@ export function startServer(config, { log }) {
   void catalog.list()
   const team = createTeam({ dataDir: config.dataDir, opencode, log })
   const approvals = createApprovals({ team, opencode, log })
+  const forms = createForms({ opencode, log })
   const hub = createHub({
     opencode,
     log,
     onEvent: (event) => {
       approvals.handle(event)
+      forms.handle(event)
       // A waiting approval is part of `state.work`; a window only re-pulls state on a
       // feed frame, so the change has to be announced.
       if (event?.type === 'permission.asked' || event?.type === 'permission.replied') {
         feed.emit('live', { key: 'approvals-' + Date.now() })
       }
+      if (event?.type === 'form.created' || event?.type === 'form.replied' || event?.type === 'form.cancelled') {
+        // `questions` is part of the roster, not of `work`; DS Bot only merges it on a
+        // full state, which a changed revision triggers. A liveKey change alone is not enough.
+        team.save()
+        feed.emit('live', { key: 'forms-' + Date.now() })
+      }
     },
   })
-  const handlers = createHandlers({ team, opencode, catalog, approvals, log, feed })
-  const ctx = { config, log, feed, opencode, hub, catalog, team, approvals, handlers }
+  const handlers = createHandlers({ team, opencode, catalog, approvals, forms, log, feed })
+  const ctx = { config, log, feed, opencode, hub, catalog, team, approvals, forms, handlers }
   const authEnabled = config.token !== ''
 
   const server = createServer((req, res) => {

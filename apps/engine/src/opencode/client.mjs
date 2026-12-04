@@ -46,6 +46,14 @@ export function createOpencodeClient({ url, auth }) {
     prompt: (id, body, signal) =>
       request(`/session/${encodeURIComponent(id)}/prompt`, { method: 'POST', body, signal }),
     interrupt: (id) => request(`/session/${encodeURIComponent(id)}/interrupt`, { method: 'POST' }),
+    replyForm: (sessionId, formId, answer) => request(
+      `/session/${encodeURIComponent(sessionId)}/form/${encodeURIComponent(formId)}/reply`,
+      { method: 'POST', body: { answer } },
+    ),
+    cancelForm: (sessionId, formId) => request(
+      `/session/${encodeURIComponent(sessionId)}/form/${encodeURIComponent(formId)}`,
+      { method: 'DELETE' },
+    ),
     moveSession: (sessionId, directory) => request(`/session/${encodeURIComponent(sessionId)}/move`, {
       method: 'POST',
       body: { directory },

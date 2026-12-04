@@ -50,7 +50,7 @@ export function botView(bot, model) {
   }
 }
 
-export function buildState(team, { model, models = [], approvals = [] } = {}) {
+export function buildState(team, { model, models = [], approvals = [], questions = {} } = {}) {
   const ref = modelRefOf(model)
   const bots = team.state.bots.map((bot) => botView(bot, ref ?? bot.model))
   const main = team.main()
@@ -65,11 +65,12 @@ export function buildState(team, { model, models = [], approvals = [] } = {}) {
 
   // `pull.js` only applies `work` when `liveKey` changes; a new approval must move it.
   const approvalKey = approvals.map((entry) => entry.id).join(',')
+  const questionKey = Object.values(questions).map((entry) => entry.id).join(',')
 
   return {
     revision: team.revision,
     modelsKey: ref ?? 'none',
-    liveKey: `rev-${team.revision}:a${approvalKey}`,
+    liveKey: `rev-${team.revision}:a${approvalKey}:q${questionKey}`,
     mainBotId: main?.id ?? null,
     mainBotIds: main ? [main.id] : [],
     bots,
@@ -80,6 +81,7 @@ export function buildState(team, { model, models = [], approvals = [] } = {}) {
     exchangeTurns: {},
     botTails: {},
     models: list,
+    questions,
     prefs: team.state.prefs ?? {},
     // The sidebar, header and approval cards read this map directly.
     work: {

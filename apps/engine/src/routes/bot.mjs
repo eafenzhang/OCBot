@@ -16,7 +16,7 @@ export const MVP_ENDPOINTS = new Set([
 ])
 
 export function createHandlers(ctx) {
-  const { team, opencode, catalog, approvals } = ctx
+  const { team, opencode, catalog, approvals, forms } = ctx
 
   const resolveBot = (id) => {
     if (typeof id === 'string' && id !== '') {
@@ -46,7 +46,10 @@ export function createHandlers(ctx) {
     ['state', async () => {
       await team.ensure()
       const main = team.main()
-      if (main) await approvals.sync(main.sessionId)
+      if (main) {
+        await approvals.sync(main.sessionId)
+        await forms.sync(main.sessionId)
+      }
       const models = await catalog.list()
       let model = await mainModel()
 
@@ -71,7 +74,7 @@ export function createHandlers(ctx) {
         }
       }
 
-      return buildState(team, { model, models, approvals: approvals.view() })
+      return buildState(team, { model, models, approvals: approvals.view(), questions: forms.view() })
     }],
 
     ['chat', async (body) => {
@@ -122,6 +125,26 @@ export function createHandlers(ctx) {
       await opencode.replyPermission(target.sessionId, target.requestId, target.decision)
       approvals.drop(body.id)
       ctx.feed.emit('live', { key: `approvals-${Date.now()}` })
+      return true
+    }],
+
+    ['answer-question', async (body) => {
+      const target = forms.answer(body.questionId, body.answer)
+      if (target === undefined) return fail('This question is no longer open', 'bot/stale')
+      await opencode.replyForm(target.sessionId, target.formId, target.answer)
+      forms.drop(target.formId)
+      team.save()
+      ctx.feed.emit('live', { key: `forms-${Date.now()}` })
+      return true
+    }],
+
+    ['dismiss-question', async (body) => {
+      const entry = forms.bySession(String(body.sessionId ?? ''))
+      if (entry === undefined) return true
+      await opencode.cancelForm(entry.sessionId, entry.id).catch(() => {})
+      forms.drop(entry.id)
+      team.save()
+      ctx.feed.emit('live', { key: `forms-${Date.now()}` })
       return true
     }],
 

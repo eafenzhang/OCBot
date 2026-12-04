@@ -32,7 +32,7 @@
 - [x] 引擎自托管 `opencode serve`（插件不再依赖外部 4096 实例，停掉后健康仍为 true）
 - [x] 工作目录同步：插件把 `Sessions.Routed().directory` 发给引擎，会话用 `move` 落到项目目录
 - [x] 审批：`permission.asked` → `state.work.approvals` → `approval-answer`（已在面板点击「允许一次」实测）
-- [ ] 提问 / 表单（`session.form.*`）
+- [x] 提问 / 表单：`form.created` → `state.questions` → `answer-question`（面板里点选项实测通过）
 - [ ] 工具卡片（read / execute / edit 的过程）
 - [ ] `Always allow`（opencode 的 `save` 范围）
 
