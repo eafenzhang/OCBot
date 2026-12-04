@@ -42,7 +42,13 @@ Windows 上 `<data>` 由 `rune-opencode` 这个 app id 决定；`scripts/install
 
 ## 3. 两种宿主形态
 
-### 3.1 辅助窗口（本仓库 `plugins/ocbot`）
+### 3.1 侧栏面板（当前 `plugins/ocbot` 用这个）
+
+> 辅助窗口版本已试过，但 `AddWindow` 的首帧 `props.width/height` 为 `0x0`，
+> `ui.embed` 因此只剩十几像素宽。面板的 `PanelProps` 会给出真实的窗格宽高，
+> 是当前可靠的宿主；窗口等尺寸问题解决后再切回。
+
+### 3.2 辅助窗口（已实现过，暂不启用）
 
 ```
 Rune 主窗口
@@ -56,7 +62,7 @@ Rune 主窗口
 - UI 跑在 `Embeds` 的隔离上下文里，自带 `/bridge.js`，无需 `EvalAsync`。
 - 引擎由 App 半边 `Process.Spawn` 启动，随 Rune 退出而结束。
 
-### 3.2 会话侧栏面板
+### 3.3 会话侧栏面板（旧描述）
 
 `ctx.AddPanel` + `ui.embed`（或 `Browser.OpenAsync` + `ui.browserSurface`）。
 

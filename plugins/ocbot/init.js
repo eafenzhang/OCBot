@@ -30,8 +30,8 @@ module.exports = plugin.defineWindow((ctx) => {
     const state = { embed: null, error: null, opening: false };
 
     function body(props) {
-        // Reading the signal subscribes this render to state changes.
-        changed();
+        // Reading the version subscribes this render to the signal's fires.
+        changed.Version();
 
         const width = Math.floor(props?.width ?? 0);
         const height = Math.floor(props?.height ?? 0);
