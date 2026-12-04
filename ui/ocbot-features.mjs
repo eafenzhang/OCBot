@@ -43,6 +43,22 @@ export function ocbotFeatures({ featuresPath }) {
         out = code.includes('inlineFeedback ? null :')
           ? code.replace('inlineFeedback ? null :', 'true ? null :')
           : null
+      } else if (file.endsWith('/ds-bot/src/client/create-bot.js')) {
+        // No agent presets, no local-agent routes and no avatar library on this host:
+        // hide those controls instead of letting them answer "not implemented".
+        out = dropLines(code, [
+          'h(RunModeSwitch,',
+          "onClick: () => fileRef.current?.click()",
+          "'aria-expanded': library",
+        ], file, missing)
+        out = out.replace("!local ? h('div', { className: 'bt-field' },", "false ? h('div', { className: 'bt-field' },")
+      } else if (file.endsWith('/ds-bot/src/client/new-chat.js')) {
+        // Group chats and a DSH agent have no host here; their menu entries would open
+        // flows that answer bot/not-implemented.
+        out = dropLines(code, [
+          "options.push({ key: 'group'",
+          "options.push({ key: 'agent'",
+        ], file, missing)
       } else if (file.endsWith('/ds-bot/src/client/sidebar.js')) {
         out = dropLines(code, [
           "[t('Connectors'), ConnectorIcon,",

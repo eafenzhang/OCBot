@@ -14,6 +14,10 @@
 | S4 结构性 | 进行中 | 工作区文件树/读取已接；终端、子会话、技能、群聊待做 |
 | S5 打包 | 进行中 | `scripts/smoke.ps1` 已加；自动更新未做 |
 
+S4c：新建菜单里的「新建群聊」「添加 DSH Agent」与创建对话框里的「本地 Agent / Agent 预设 /
+上传照片 / 头像库」都指向未接的能力，已按构建期规则隐藏。实测「新建 Bot → Helper」成功出现在
+state，随后 `delete-bot { id }` 删除成功（顺带验证了修好的 id 兼容）。
+
 S4b：Plugins 页也是死入口（`plugins-list` 未实现，页面上还有 DSH 专属的插件源/引擎诊断），
 已从构建移除。新增 `scripts/smoke.ps1`：在旁路端口启动打包后的引擎，检查健康、state、chat、
 `bot/unsupported`、UI 与 feed，然后自行清理。
