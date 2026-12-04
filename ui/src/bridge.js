@@ -2,7 +2,7 @@
 //
 // Electron's preload.cjs exposes this object through contextBridge. CEF has no
 // preload, so the same surface is re-created here and injected before the document
-// script runs (see crates/openbot-surface). Only the members the UI actually reads
+// script runs (see crates/ocbot-surface). Only the members the UI actually reads
 // are implemented; the rest stay absent so feature-detect code takes its web path.
 
 const call = async (path, body) => {

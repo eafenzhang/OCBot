@@ -1,5 +1,5 @@
 // Static files and the SPA fallback. The UI is built by ui/ and copied to
-// OPENBOT_UI_DIR; when it is missing we serve a placeholder instead of a 404 so the
+// OCBOT_UI_DIR; when it is missing we serve a placeholder instead of a 404 so the
 // shell's acceptance check has something to show.
 
 import { createReadStream, existsSync, statSync } from 'node:fs'
@@ -46,9 +46,9 @@ function placeholder(res) {
 }
 
 const PLACEHOLDER = `<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><title>Open Bot</title>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>OC Bot</title>
 <style>body{font:14px/1.6 system-ui;margin:0;display:grid;place-items:center;height:100vh;background:#111;color:#ddd}
 main{max-width:520px;padding:32px}h1{font-size:18px;margin:0 0 8px}code{background:#222;padding:2px 6px;border-radius:4px}</style>
-</head><body><main><h1>Open Bot engine is running</h1>
+</head><body><main><h1>OC Bot engine is running</h1>
 <p>UI 构建产物不存在。运行 <code>pwsh scripts/build.ps1</code> 生成 <code>ui/dist</code>，然后重启引擎。</p>
 <p>This placeholder proves the shell → engine → CEF path end to end.</p></main></body></html>`

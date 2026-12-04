@@ -11,7 +11,7 @@ apps/shell/src/
   menu.rs            原生菜单与快捷键
   tray.rs            托盘与角标
   updater.rs         更新器接线
-  engine.rs          openbot-engine 的启动/监督/退出
+  engine.rs          ocbot-engine 的启动/监督/退出
   surface.rs         browser-pane tab 的创建与策略
 ```
 

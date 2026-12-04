@@ -5,7 +5,7 @@
 
 ## 背景
 
-需要把 DS Bot 的界面能力与 opencode 的 agent 运行时结合，产出名为 Open Bot 的桌面产品。
+需要把 DS Bot 的界面能力与 opencode 的 agent 运行时结合，产出名为 OC Bot 的桌面产品。
 
 ## 候选
 

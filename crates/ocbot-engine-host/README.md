@@ -1,6 +1,6 @@
-# crates/openbot-engine-host
+# crates/ocbot-engine-host
 
-`openbot-engine` 进程的托管层。
+`ocbot-engine` 进程的托管层。
 
 骨架阶段只实现**握手解析**（纯函数），进程 spawn 与监督留到 P1。
 

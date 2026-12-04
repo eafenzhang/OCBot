@@ -1,4 +1,4 @@
-// The dispatcher mirrors DS Bot's channel.js switch, but only for endpoints Open Bot
+// The dispatcher mirrors DS Bot's channel.js switch, but only for endpoints OC Bot
 // serves. Unknown endpoints are refused instead of failing the request, so a newer UI
 // can still boot against an older engine.
 
@@ -135,7 +135,7 @@ export function createHandlers(ctx) {
       const bot = resolveBot(body.botId)
       if (!bot) return fail('Unknown Bot', 'bot/not-found')
       // A part is a fresh session in opencode terms; the old one stays readable.
-      const session = await opencode.createSession({ location: { directory: process.env.OPENBOT_WORKSPACE || process.cwd() } })
+      const session = await opencode.createSession({ location: { directory: process.env.OCBOT_WORKSPACE || process.cwd() } })
       bot.sessionId = session.id
       bot.parts = [session.id]
       team.save()

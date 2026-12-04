@@ -22,7 +22,7 @@ function Need($name, $command, $hint) {
   return $true
 }
 
-Write-Host "Open Bot: toolchain"
+Write-Host "OC Bot: toolchain"
 $ready = $true
 $ready = (Need "Node.js" "node" "install Node 22+ (https://nodejs.org)") -and $ready
 $ready = (Need "Bun" "bun" "install Bun 1.2+ (https://bun.sh)") -and $ready

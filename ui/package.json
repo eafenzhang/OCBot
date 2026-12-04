@@ -1,9 +1,9 @@
 {
-  "name": "@openbot/ui",
+  "name": "@ocbot/ui",
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "description": "Build shell for the DS Bot UI served by openbot-engine",
+  "description": "Build shell for the DS Bot UI served by ocbot-engine",
   "scripts": {
     "build": "vite build --config vite.config.mjs",
     "dev": "vite --config vite.config.mjs",

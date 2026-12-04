@@ -1,4 +1,4 @@
-// Window half: the Open Bot window itself.
+// Window half: the OC Bot window itself.
 //
 // The UI is DS Bot's web build, served by the engine at 127.0.0.1:<port>. It runs in an
 // `Embeds` surface: an isolated private web context owned by this plugin, which is what
@@ -33,7 +33,7 @@ module.exports = plugin.defineWindow((ctx) => {
         if (state.embed !== null) {
             return ui.embed({ embed: state.embed, w: "full", h: "full", radius: 0 });
         }
-        const message = state.error ?? (state.opening ? "Opening Open Bot…" : "Open Bot is not running.");
+        const message = state.error ?? (state.opening ? "Opening OC Bot…" : "OC Bot is not running.");
         return ui.col({ w: "full", h: "full", center: true, gap: 10 }, [
             ui.text(message, { color: "text-weak", center: true }),
             ui.button({
@@ -45,7 +45,7 @@ module.exports = plugin.defineWindow((ctx) => {
 
     ctx.AddWindow({
         id: "main",
-        title: "Open Bot",
+        title: "OC Bot",
         width: 1280,
         height: 840,
         minWidth: 960,
@@ -64,11 +64,11 @@ module.exports = plugin.defineWindow((ctx) => {
 
         try {
             if (!Embeds.Available()) {
-                state.error = "This build has no embedded web engine; Open Bot cannot render.";
+                state.error = "This build has no embedded web engine; OC Bot cannot render.";
                 return;
             }
             if (state.embed === null) {
-                state.embed = await Embeds.CreateAsync({ url: entry, width: 1280, height: 840, title: "Open Bot" });
+                state.embed = await Embeds.CreateAsync({ url: entry, width: 1280, height: 840, title: "OC Bot" });
             } else {
                 // A reload keeps the embed's own cookie jar; the token is only needed on create.
                 Embeds.Navigate(state.embed, base + "/");
@@ -85,8 +85,8 @@ module.exports = plugin.defineWindow((ctx) => {
 
     ctx.AddCommand({
         id: "open",
-        title: "Open Bot",
-        description: "Show the Open Bot team window",
+        title: "OC Bot",
+        description: "Show the OC Bot team window",
         group: "View",
         order: 900,
         bind: "mod+shift+o",

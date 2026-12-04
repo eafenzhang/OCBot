@@ -1,4 +1,4 @@
-# crates/openbot-surface
+# crates/ocbot-surface
 
 对 `browser-pane` 的薄封装：一个全窗口 CEF 表面，加载引擎托管的 UI。
 

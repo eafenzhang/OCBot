@@ -13,25 +13,25 @@ const int = (raw, fallback) => {
 export function loadConfig(env = process.env) {
   return {
     host: DEFAULT_HOST,
-    port: int(env.OPENBOT_PORT, DEFAULT_PORT),
-    token: env.OPENBOT_TOKEN ?? '',
-    dataDir: env.OPENBOT_DATA_DIR ?? '',
-    uiDir: env.OPENBOT_UI_DIR ?? '',
+    port: int(env.OCBOT_PORT, DEFAULT_PORT),
+    token: env.OCBOT_TOKEN ?? '',
+    dataDir: env.OCBOT_DATA_DIR ?? '',
+    uiDir: env.OCBOT_UI_DIR ?? '',
     // Set by the shell: closing stdin means the shell is gone and we must not outlive it.
     // Left off in local runs so a detached terminal or Start-Process does not kill us.
-    supervised: env.OPENBOT_SUPERVISED === '1',
+    supervised: env.OCBOT_SUPERVISED === '1',
     opencode: {
-      url: env.OPENBOT_OPENCODE_URL ?? '',
-      auth: env.OPENBOT_OPENCODE_AUTH ?? '',
+      url: env.OCBOT_OPENCODE_URL ?? '',
+      auth: env.OCBOT_OPENCODE_AUTH ?? '',
     },
-    logLevel: env.OPENBOT_LOG_LEVEL ?? 'info',
+    logLevel: env.OCBOT_LOG_LEVEL ?? 'info',
   }
 }
 
 export function assertConfig(config) {
   const missing = []
-  if (!config.dataDir) missing.push('OPENBOT_DATA_DIR')
-  if (!config.opencode.url) missing.push('OPENBOT_OPENCODE_URL')
+  if (!config.dataDir) missing.push('OCBOT_DATA_DIR')
+  if (!config.opencode.url) missing.push('OCBOT_OPENCODE_URL')
   if (missing.length > 0) {
     throw new Error(`missing required environment: ${missing.join(', ')}`)
   }

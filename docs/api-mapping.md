@@ -119,7 +119,7 @@ opencode 的 assistant 文本以 part delta 到达。UI 侧需要的是
 
 | 类别 | endpoints | 处理 |
 | --- | --- | --- |
-| 远程与移动 | `remote`、`phone-*`、`im-*`、`api-token-*` | `bot/refused`（"not available in Open Bot"） |
+| 远程与移动 | `remote`、`phone-*`、`im-*`、`api-token-*` | `bot/refused`（"not available in OC Bot"） |
 | 密钥保险库 | `secret-*` | `bot/refused`；provider key 交给 opencode |
 | 浏览器自动化 | `browser-*` | `bot/refused`（Rune 的 browser-pane 不是给 Bot 用的） |
 | 计算机使用 | `computer` 相关 | `bot/refused` |

@@ -1,12 +1,12 @@
 // App half: runs once per process, before any window.
 //
 // It owns the engine's lifetime. The host kills a process when the half that started it
-// goes away, so the engine cannot outlive the app; `OPENBOT_SUPERVISED=1` additionally
+// goes away, so the engine cannot outlive the app; `OCBOT_SUPERVISED=1` additionally
 // makes it exit when its stdin closes.
 //
 // Two launch shapes, both from this plugin's options in opencode.json:
 //
-//   { "enginePath": "C:/Program Files/OpenBot/openbot-engine.exe" }   production binary
+//   { "enginePath": "C:/Program Files/OCBot/ocbot-engine.exe" }   production binary
 //   { "engineEntry": "D:/opencode/apps/engine/src/index.mjs",          dev: run sources
 //     "runtime": "bun" }                                               with bun/node
 //
@@ -16,7 +16,7 @@
 const plugin = require("@opencode/plugin");
 
 const DEFAULT_PORT = 47831;
-const DEFAULT_ENGINE = "openbot-engine";
+const DEFAULT_ENGINE = "ocbot-engine";
 
 module.exports = plugin.defineApp((ctx) => {
     const Process = ctx.GetService("Process");
@@ -30,14 +30,14 @@ module.exports = plugin.defineApp((ctx) => {
 
     function launch() {
         const env = {
-            OPENBOT_HOST: "127.0.0.1",
-            OPENBOT_PORT: String(port),
-            OPENBOT_TOKEN: String(options.token || ""),
-            OPENBOT_DATA_DIR: String(options.dataDir || dataDir || ""),
-            OPENBOT_UI_DIR: String(options.uiDir || ""),
-            OPENBOT_OPENCODE_URL: String(options.opencodeUrl || "http://127.0.0.1:4096"),
-            OPENBOT_OPENCODE_AUTH: String(options.opencodeAuth || ""),
-            OPENBOT_SUPERVISED: "1",
+            OCBOT_HOST: "127.0.0.1",
+            OCBOT_PORT: String(port),
+            OCBOT_TOKEN: String(options.token || ""),
+            OCBOT_DATA_DIR: String(options.dataDir || dataDir || ""),
+            OCBOT_UI_DIR: String(options.uiDir || ""),
+            OCBOT_OPENCODE_URL: String(options.opencodeUrl || "http://127.0.0.1:4096"),
+            OCBOT_OPENCODE_AUTH: String(options.opencodeAuth || ""),
+            OCBOT_SUPERVISED: "1",
         };
 
         // Dev: run the engine's sources with the configured runtime. Production: a binary.

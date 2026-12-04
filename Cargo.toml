@@ -2,8 +2,8 @@
 resolver = "2"
 members = [
   "apps/shell",
-  "crates/openbot-engine-host",
-  "crates/openbot-surface",
+  "crates/ocbot-engine-host",
+  "crates/ocbot-surface",
 ]
 
 [workspace.package]

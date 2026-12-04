@@ -1,7 +1,7 @@
-# Builds Open Bot's three artifacts.
+# Builds OC Bot's three artifacts.
 #
 #   ui/dist              DS Bot UI, built from third_party sources
-#   dist/openbot-engine  Bun single-file binary
+#   dist/ocbot-engine  Bun single-file binary
 #   target/release/...   Rune shell skeleton
 #
 # `-UiOnly` is the fast path while working on the compatibility layer.
@@ -41,10 +41,10 @@ function BuildUi {
 function BuildEngine {
   $out = Join-Path $root "dist"
   New-Item -ItemType Directory -Force -Path $out | Out-Null
-  Write-Host "compiling openbot-engine"
+  Write-Host "compiling ocbot-engine"
   Push-Location (Join-Path $root "apps/engine")
   try {
-    bun build --compile --target=bun-windows-x64 src/index.mjs --outfile (Join-Path $out "openbot-engine.exe")
+    bun build --compile --target=bun-windows-x64 src/index.mjs --outfile (Join-Path $out "ocbot-engine.exe")
     if ($LASTEXITCODE -ne 0) { throw "bun build failed" }
   } finally { Pop-Location }
 }
@@ -53,7 +53,7 @@ function BuildShell {
   Write-Host "building Rust shell"
   Push-Location $root
   try {
-    cargo build --release -p openbot-shell
+    cargo build --release -p ocbot-shell
     if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
   } finally { Pop-Location }
 }

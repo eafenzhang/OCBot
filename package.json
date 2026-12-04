@@ -1,8 +1,8 @@
 {
-  "name": "openbot",
+  "name": "ocbot",
   "private": true,
   "version": "0.0.0",
-  "description": "Open Bot desktop workspace: Rune shell + opencode service + DS Bot UI",
+  "description": "OC Bot desktop workspace: Rune shell + opencode service + DS Bot UI",
   "type": "module",
   "workspaces": [
     "apps/engine",

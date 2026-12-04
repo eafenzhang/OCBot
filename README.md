@@ -1,6 +1,6 @@
-# Open Bot
+# OC Bot
 
-Open Bot 是一个桌面端 AI 团队工作台：**Rune 原生壳 + opencode 服务 + DS Bot 前端**。
+OC Bot 是一个桌面端 AI 团队工作台：**Rune 原生壳 + opencode 服务 + DS Bot 前端**。
 
 本仓库目前只包含架构方案与仓库骨架，**没有业务实现**。所有 `TODO` 标记都是刻意保留的实现入口。
 
@@ -15,7 +15,7 @@ Open Bot 是一个桌面端 AI 团队工作台：**Rune 原生壳 + opencode 服
 | 前端 | [DS-Bot](https://github.com/Fei-Craft/DS-Bot) `app/ui` + `ds-bot/src/client` | 团队侧栏、会话、Bot 设置、群聊等全部界面 |
 
 ```
-┌──────────────────────────── Open Bot (Rune, Rust) ────────────────────────────┐
+┌──────────────────────────── OC Bot (Rune, Rust) ────────────────────────────┐
 │  shell: window / tray / menus / updater / dialogs                             │
 │                                                                               │
 │  ┌───────────── browser-pane (CEF sidecar) ─────────────┐                      │
@@ -23,7 +23,7 @@ Open Bot 是一个桌面端 AI 团队工作台：**Rune 原生壳 + opencode 服
 │  └───────────────────────┬──────────────────────────────┘                      │
 │                          │ POST /api/bot, SSE /api/bot/feed, /api/bot/session  │
 │  ┌───────────────────────▼──────────────┐        ┌──────────────────────────┐  │
-│  │ openbot-engine (Bun sidecar)         │  HTTP  │ opencode serve           │  │
+│  │ ocbot-engine (Bun sidecar)         │  HTTP  │ opencode serve           │  │
 │  │  · api/bot 兼容层                    ├───────►│  · session/message/part  │  │
 │  │  · team store (bots / rooms)         │  SSE   │  · permission / form     │  │
 │  │  · feed & session-follow 帧          │◄───────┤  · /event 事件流         │  │
@@ -35,10 +35,10 @@ Open Bot 是一个桌面端 AI 团队工作台：**Rune 原生壳 + opencode 服
 
 ```
 apps/shell/        Rune 桌面壳（薄二进制，后续接入 opencode-rune 的 apps/desktop）
-apps/engine/       openbot-engine：api/bot 兼容层 + 团队状态 + SSE
+apps/engine/       ocbot-engine：api/bot 兼容层 + 团队状态 + SSE
 crates/            Rust 侧胶水：引擎进程托管、CEF 表面
 ui/                DS Bot 前端的构建壳（Vite 配置、桥接垫片、品牌层）
-plugins/openbot/   Rune 插件形态：辅助窗口 + 隔离 web surface，不写 Rust
+plugins/ocbot/   Rune 插件形态：辅助窗口 + 隔离 web surface，不写 Rust
 docs/              架构、接口映射、UI 契约、插件模式、路线图、ADR
 patches/           对第三方源码的补丁策略（默认不打补丁）
 scripts/           拉取源码、构建、开发脚本
@@ -52,7 +52,7 @@ pwsh scripts/fetch-third-party.ps1   # 拉取 DS-Bot 与 opencode-rune 源码到
 pwsh scripts/bootstrap.ps1           # 检查工具链并安装依赖
 pwsh scripts/dev.ps1                 # 启动引擎（UI 构建产物存在时一并托管）
 pwsh scripts/install-plugin.ps1      # 可选：装进已安装的 OpenCode (Rune)
-cargo build -p openbot-engine-host -p openbot-surface -p openbot-shell
+cargo build -p ocbot-engine-host -p ocbot-surface -p ocbot-shell
 ```
 
 ## 文档

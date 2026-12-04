@@ -2,11 +2,11 @@
    Layout, spacing and component styles stay upstream. */
 
 :root {
-  --openbot-accent: #4f7cff;
-  --openbot-accent-strong: #3a63e0;
+  --ocbot-accent: #4f7cff;
+  --ocbot-accent-strong: #3a63e0;
 }
 
 /* The upstream title is rendered from JS; this covers the window/document title. */
 html {
-  --dsbot-product-name: "Open Bot";
+  --dsbot-product-name: "OC Bot";
 }

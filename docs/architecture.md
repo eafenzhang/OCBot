@@ -5,7 +5,7 @@
 ## 1. 目标
 
 把 DS Bot 的界面与交互（Bot 团队、群聊、会话、设置）搬到 opencode 的 agent 运行时之上，
-交付一个可安装的桌面应用 **Open Bot**。
+交付一个可安装的桌面应用 **OC Bot**。
 
 约束：
 
@@ -20,9 +20,9 @@
 ┌──────────────────────────────────────────────────────────────────────────┐
 │ L1  apps/shell  (Rust, Rune)                                             │
 │   window / tray / menu / shortcuts / updater / dialogs / single-instance  │
-│   依赖: crates/openbot-surface, crates/openbot-engine-host                │
+│   依赖: crates/ocbot-surface, crates/ocbot-engine-host                │
 ├──────────────────────────────────────────────────────────────────────────┤
-│ L2  crates/openbot-surface                                               │
+│ L2  crates/ocbot-surface                                               │
 │   browser-pane::BrowserHost 的薄封装；一页 = 整个 UI                      │
 │   依赖: rune, browser-pane                                               │
 ├──────────────────────────────────────────────────────────────────────────┤
@@ -48,9 +48,9 @@ L1 只通过进程边界与 L4 通信。
 
 | 进程 | 谁启动 | 生命周期 | 备注 |
 | --- | --- | --- | --- |
-| `openbot.exe` | 用户 | 应用主进程 | Rune 单实例 |
+| `ocbot.exe` | 用户 | 应用主进程 | Rune 单实例 |
 | `opencode serve` | 壳（既有的 `opencode-servers` sidecar 机制） | 随壳 | detached，独立端口 + 随机密码 |
-| `openbot-engine` | 壳（`crates/openbot-engine-host`） | 随壳 | 端口由 OS 分配 |
+| `ocbot-engine` | 壳（`crates/ocbot-engine-host`） | 随壳 | 端口由 OS 分配 |
 | CEF / browser-engine | `browser-pane` | 懒启动 | 首次使用可能触发下载 |
 | Office / 其他 Rune sidecar | 不用 | — | 本项目不启用 |
 
@@ -61,10 +61,10 @@ shell
   ├─ 1. 读取配置（数据目录、UI 目录、日志级别）
   ├─ 2. 复用 Rune 的 opencode-servers 状态机：探测 → 启动 → 健康检查
   │     拿到 { base_url, auth }
-  ├─ 3. spawn openbot-engine，传入
-  │     OPENBOT_OPENCODE_URL / OPENBOT_OPENCODE_AUTH
-  │     OPENBOT_DATA_DIR / OPENBOT_UI_DIR / OPENBOT_TOKEN
-  │     OPENBOT_PORT=0 / OPENBOT_SUPERVISED=1
+  ├─ 3. spawn ocbot-engine，传入
+  │     OCBOT_OPENCODE_URL / OCBOT_OPENCODE_AUTH
+  │     OCBOT_DATA_DIR / OCBOT_UI_DIR / OCBOT_TOKEN
+  │     OCBOT_PORT=0 / OCBOT_SUPERVISED=1
   ├─ 4. 读 engine stdout 的一行握手：
   │     {"type":"ready","port":51234,"pid":1234}
   ├─ 5. GET /healthz 轮询（≤15s，指数退避）
@@ -75,7 +75,7 @@ shell
 失败处理：
 
 - engine 启动超时 → 壳显示原生错误页（Rune 既有 `EngineStatus::Failed` 模式），提供重试。
-- 壳退出 → 关闭引擎 stdin；引擎在 `OPENBOT_SUPERVISED=1` 下读到 EOF 即自杀，
+- 壳退出 → 关闭引擎 stdin；引擎在 `OCBOT_SUPERVISED=1` 下读到 EOF 即自杀，
   避免孤儿进程（本地直接运行时该变量为空，不会误退）。
 - opencode 未就绪 → engine 仍然启动，`/healthz` 返回 `{"opencode":false}`，
   `api/bot` 返回 `bot/unavailable`；UI 进入 DS Bot 既有的断线重连态。
@@ -98,7 +98,7 @@ P1 验证与「已安装 Rune 用户」的轻量入口。
 两者的边界完全一致：UI 仍然只调 `api/bot` 三接口，引擎仍然只连 opencode。
 差异只在宿主：主窗口 vs 辅助窗口、自有更新器 vs 随 Rune 升级。
 
-完整能力依据、约束与对比见 `docs/plugin-mode.md`。骨架在 `plugins/openbot/`。
+完整能力依据、约束与对比见 `docs/plugin-mode.md`。骨架在 `plugins/ocbot/`。
 
 
 ## 4. 为什么需要兼容引擎
@@ -142,7 +142,7 @@ host.set_keep_engine(true);
 let tab = host.open_tab(&url);            // -> u64
 host.status();                            // EngineStatus（下载/校验/就绪/失败）
 host.tab(tab);                            // -> Option<&BrowserTab>
-host.surface_el("openbot", tab, scale, zoom, access, pressed); // -> El
+host.surface_el("ocbot", tab, scale, zoom, access, pressed); // -> El
 ```
 
 注意：`surface_el` 是 `impl BrowserHost` 上的公开方法，但它要求调用方提供
@@ -152,7 +152,7 @@ host.surface_el("openbot", tab, scale, zoom, access, pressed); // -> El
 `TODO(P1)`：确认 `browser-pane` 的 `engine` feature 在最小应用里如何启用下载/校验
 （`EngineStatus` 已公开；安装入口在 `installer` 模块，需在壳里接一个重试按钮）。
 
-### 5.2 `crates/openbot-surface`
+### 5.2 `crates/ocbot-surface`
 
 ```rust
 // 目标形态（未实现）
@@ -166,13 +166,13 @@ pub struct Surface {
 pub fn open(port: u16, token: &str) -> Surface {
     let mut host = BrowserHost::new();
     host.set_keep_engine(true);
-    let tab = host.open_tab(&openbot_surface_url(port, token));
+    let tab = host.open_tab(&ocbot_surface_url(port, token));
     Surface { host, tab }
 }
 
 pub fn view(app: &mut App, scale: f32) -> rune::El {
     app.surface.host.surface_el(
-        "openbot",
+        "ocbot",
         app.surface.tab,
         scale,
         1.0,
@@ -360,17 +360,17 @@ DS Bot UI 已实现重连、`lost`、SSE 生命周期；引擎不需要额外协
 Windows 目标：
 
 ```
-OpenBot/
-  openbot.exe                 Rune 薄二进制
-  openbot-desktop.dll         Rune 应用库
-  openbot-engine.exe          bun build --compile
+OCBot/
+  ocbot.exe                 Rune 薄二进制
+  ocbot-desktop.dll         Rune 应用库
+  ocbot-engine.exe          bun build --compile
   resources/ui/               ui/dist
   resources/browser-engine/   首次启动按需下载（Rune 既有）
 ```
 
 - UI 产物在构建期生成，运行期只读。
 - 引擎二进制在构建期用 Bun 编译；开发期直接 `bun run`。
-- 更新器只替换 `openbot-desktop.dll`、`openbot-engine.exe`、`resources/ui`。
+- 更新器只替换 `ocbot-desktop.dll`、`ocbot-engine.exe`、`resources/ui`。
 
 ## 11. 不做什么
 
@@ -393,7 +393,7 @@ OpenBot/
 
 ## 13. 验收（架构层）
 
-1. `cargo run -p openbot-shell` 启动后能看到引擎的占位页。
+1. `cargo run -p ocbot-shell` 启动后能看到引擎的占位页。
 2. 引擎单独运行时，`POST /api/bot {"endpoint":"state"}` 返回 `bot/not-implemented`，
    而不是崩溃。
 3. `GET /api/bot/feed` 持续 60 秒不掉线，且 `hello` 可被 `curl -N` 看到。

@@ -1,9 +1,9 @@
-//! Supervises the `openbot-engine` sidecar.
+//! Supervises the `ocbot-engine` sidecar.
 //!
 //! Contract with the engine (see `apps/engine/src/index.mjs`):
 //!
-//! - the shell passes `OPENBOT_PORT=0`, `OPENBOT_TOKEN`, `OPENBOT_DATA_DIR`,
-//!   `OPENBOT_UI_DIR`, `OPENBOT_OPENCODE_URL`, `OPENBOT_OPENCODE_AUTH`;
+//! - the shell passes `OCBOT_PORT=0`, `OCBOT_TOKEN`, `OCBOT_DATA_DIR`,
+//!   `OCBOT_UI_DIR`, `OCBOT_OPENCODE_URL`, `OCBOT_OPENCODE_AUTH`;
 //! - the engine writes exactly one line of JSON to stdout once it is bound;
 //! - the shell then polls `GET /healthz` until it answers.
 //!

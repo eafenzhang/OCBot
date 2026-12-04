@@ -1,7 +1,7 @@
-# Runs openbot-engine for local work.
+# Runs ocbot-engine for local work.
 #
 # UI is served from ui/dist when it exists; otherwise the engine serves a placeholder
-# page that proves the browser path. Point OPENBOT_OPENCODE_URL at a running
+# page that proves the browser path. Point OCBOT_OPENCODE_URL at a running
 # `opencode serve` to exercise real calls once handlers land.
 
 param(
@@ -16,17 +16,17 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 if ($UiDir -eq "") { $UiDir = Join-Path $root "ui/dist" }
 
-$env:OPENBOT_PORT = "$Port"
-$env:OPENBOT_TOKEN = $Token
-$env:OPENBOT_DATA_DIR = (Join-Path $root ".openbot")
-$env:OPENBOT_UI_DIR = $UiDir
-$env:OPENBOT_OPENCODE_URL = $OpencodeUrl
-$env:OPENBOT_OPENCODE_AUTH = $OpencodeAuth
-$env:OPENBOT_LOG_LEVEL = "debug"
+$env:OCBOT_PORT = "$Port"
+$env:OCBOT_TOKEN = $Token
+$env:OCBOT_DATA_DIR = (Join-Path $root ".ocbot")
+$env:OCBOT_UI_DIR = $UiDir
+$env:OCBOT_OPENCODE_URL = $OpencodeUrl
+$env:OCBOT_OPENCODE_AUTH = $OpencodeAuth
+$env:OCBOT_LOG_LEVEL = "debug"
 
-New-Item -ItemType Directory -Force -Path $env:OPENBOT_DATA_DIR | Out-Null
+New-Item -ItemType Directory -Force -Path $env:OCBOT_DATA_DIR | Out-Null
 
-Write-Host "Open Bot engine"
+Write-Host "OC Bot engine"
 Write-Host "  opencode : $OpencodeUrl"
 Write-Host "  ui       : $UiDir"
 Write-Host "  token    : $Token"

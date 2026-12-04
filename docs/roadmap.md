@@ -9,7 +9,7 @@
 - [x] 目录与清单（Cargo workspace、npm workspaces）
 - [x] `docs/architecture.md`、`docs/api-mapping.md`、`docs/ui-contract.md`
 - [x] 引擎占位：`/healthz`、`/api/bot` 返回 `bot/not-implemented`、SSE 保活
-- [x] Rust 占位：`openbot-shell` 启动打印、引擎握手解析
+- [x] Rust 占位：`ocbot-shell` 启动打印、引擎握手解析
 - [x] UI 构建壳：Vite 配置草案、桥接垫片草案
 - [x] 脚本：拉源码、引导、开发、构建
 
@@ -20,7 +20,7 @@
 
 **目标**：不写 Rust，把真实 DS Bot UI 跑起来，验证投影层。
 
-- [x] `plugins/openbot/`：App 半边启动引擎，Window 半边用 `AddWindow` + `ui.embed`
+- [x] `plugins/ocbot/`：App 半边启动引擎，Window 半边用 `AddWindow` + `ui.embed`
 - [x] `scripts/install-plugin.ps1`
 - [x] UI 构建（真实 DS Bot 源码，1162 个依赖包，2–3 秒出产物）
 - [x] `state` / `chat` / `send` / `stop-chat` / session follow 跑通真实 opencode
@@ -28,10 +28,10 @@
 - [x] 修掉历史重复渲染（`earlier` 不再返回全量历史）
 - [x] 真流式：订阅 opencode `/api/event` 的 `session.text.delta`，发 `assistant-stream` 帧
 - [x] 模型目录：`/api/config` → `state.models`，`update-bot` 切换 opencode session 模型
-- [x] 装进真实 Rune 插件目录（`%APPDATA%\rune-opencode\plugins\openbot`，重启后验收信任提示）
+- [x] 装进真实 Rune 插件目录（`%APPDATA%\rune-opencode\plugins\ocbot`，重启后验收信任提示）
 - [ ] 审批 / 提问 / 附件
 
-**验收**：`mod+shift+o` 打开 Open Bot 窗口，能发消息并看到流式回复。
+**验收**：`mod+shift+o` 打开 OC Bot 窗口，能发消息并看到流式回复。
 
 **价值**：在投入 Rust 壳之前，先把全项目风险最高的部分（opencode → DS Bot 投影）
 验证掉；插件与独立壳共用同一份引擎与 UI。
@@ -45,7 +45,7 @@
 1. **壳**
    - 最小 Rune 应用：窗口 + 托盘 + 更新器 + 一个 `browser-pane` 全窗口表面
      （直接组合 `browser-pane`；不 fork `apps/desktop`，原因见架构 §5.1）
-   - `openbot-engine-host`：spawn、握手、健康检查、崩溃重启、退出清理
+   - `ocbot-engine-host`：spawn、握手、健康检查、崩溃重启、退出清理
    - CEF tab 指向引擎；外链走系统浏览器
 2. **引擎**
    - `opencode/client.mjs`：session 列表/创建、prompt、message 列表、interrupt、

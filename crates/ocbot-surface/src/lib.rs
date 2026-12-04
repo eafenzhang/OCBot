@@ -1,7 +1,7 @@
-//! The one browser surface Open Bot shows.
+//! The one browser surface OC Bot shows.
 //!
 //! `browser-pane` already owns the CEF process, the private profile, the frame
-//! transport and the engine download/verify path. This crate only adds Open Bot's
+//! transport and the engine download/verify path. This crate only adds OC Bot's
 //! policy on top: one loopback origin, no external navigation, no downloads.
 //!
 //! `TODO(P1)`: hold a `browser_pane::BrowserHost` in the app state, call

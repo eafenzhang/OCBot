@@ -24,7 +24,7 @@ function Get-Archive {
     Write-Host "  using cached $Name.tar.gz"
   } else {
     Write-Host "  downloading $Name ..."
-    curl.exe -sL --fail --retry 3 --retry-delay 2 --max-time 2400 -A openbot $Url -o $archive
+    curl.exe -sL --fail --retry 3 --retry-delay 2 --max-time 2400 -A ocbot $Url -o $archive
     if ($LASTEXITCODE -ne 0) { throw "download failed: $Url" }
   }
 
@@ -56,7 +56,7 @@ function Get-WithGit {
   if ($LASTEXITCODE -ne 0) { throw "git clone failed: $Repo" }
 }
 
-Write-Host "Open Bot: third_party"
+Write-Host "OC Bot: third_party"
 $needDSBot = $Force -or -not (Test-Path (Join-Path $thirdParty "DS-Bot/app/package.json"))
 $needRune = $Force -or -not (Test-Path (Join-Path $thirdParty "opencode-rune/ARCHITECTURE.md"))
 

@@ -10,7 +10,7 @@ DS Bot UI 使用相对路径 `fetch('api/bot')`、`fetch('api/bot/feed')`、`fet
 
 ## 决定
 
-`openbot-engine` 同时托管 `ui/dist` 静态文件与 `/api/bot*`，两者同源同端口。
+`ocbot-engine` 同时托管 `ui/dist` 静态文件与 `/api/bot*`，两者同源同端口。
 CEF 的起始 URL 为 `http://127.0.0.1:<port>/`。
 
 ## 理由

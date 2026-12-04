@@ -1,4 +1,4 @@
-// The team is the only thing Open Bot owns: a Bot identity bound to an opencode Session.
+// The team is the only thing OC Bot owns: a Bot identity bound to an opencode Session.
 // Session content never lands here; it stays in opencode, which is the single source of
 // truth for messages and parts.
 
@@ -55,7 +55,7 @@ export function createTeam({ dataDir, opencode, log }) {
 
   async function doEnsure() {
     if (state.bots.length > 0) {
-      // A saved session may have been deleted outside Open Bot; rebind instead of failing.
+      // A saved session may have been deleted outside OC Bot; rebind instead of failing.
       const current = state.bots[0]
       try {
         await opencode.getSession(current.sessionId)
@@ -67,7 +67,7 @@ export function createTeam({ dataDir, opencode, log }) {
       }
     }
 
-    const directory = process.env.OPENBOT_WORKSPACE || process.cwd()
+    const directory = process.env.OCBOT_WORKSPACE || process.cwd()
     const session = await opencode.createSession({ location: { directory } })
     if (!session?.id) throw new Error('opencode returned no session id')
     const id = `bot_${randomBytes(4).toString('hex')}`
@@ -86,7 +86,7 @@ export function createTeam({ dataDir, opencode, log }) {
   }
 
   async function createBot({ name, role, color } = {}) {
-    const directory = process.env.OPENBOT_WORKSPACE || process.cwd()
+    const directory = process.env.OCBOT_WORKSPACE || process.cwd()
     const session = await opencode.createSession({ location: { directory } })
     const id = `bot_${randomBytes(4).toString('hex')}`
     const entry = {

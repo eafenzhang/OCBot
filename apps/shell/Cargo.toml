@@ -1,17 +1,17 @@
 [package]
-name = "openbot-shell"
+name = "ocbot-shell"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
 
 [[bin]]
-name = "openbot"
+name = "ocbot"
 path = "src/main.rs"
 
 [dependencies]
-openbot-engine-host = { path = "../../crates/openbot-engine-host" }
-openbot-surface = { path = "../../crates/openbot-surface" }
+ocbot-engine-host = { path = "../../crates/ocbot-engine-host" }
+ocbot-surface = { path = "../../crates/ocbot-surface" }
 
 # 接入 Rune 后追加（与 opencode-rune 使用同一个 anomalyco/rune rev）：
 # rune = { workspace = true }

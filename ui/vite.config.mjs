@@ -3,7 +3,7 @@
 // `third_party/DS-Bot/app/vite.config.js` already resolves the DSH packages and
 // extracts the static CSS in the right cascade order. Rather than duplicate that
 // (it is ~11 KB and changes upstream), this config loads it, then overrides only
-// root/outDir and adds Open Bot's bridge + brand layer.
+// root/outDir and adds OC Bot's bridge + brand layer.
 //
 // TODO(P1): verify against the pinned DS-Bot version; upstream may export a function
 // or rely on `root` defaults. Keep the diff to this file small and reviewed on upgrade.
@@ -37,12 +37,12 @@ export default ({
   plugins: [
     ...(base.plugins ?? []),
     {
-      name: 'openbot-brand',
+      name: 'ocbot-brand',
       // Inject in <head> ahead of the deferred app module. Do not rewrite the main
       // script tag: upstream's own plugins may have replaced it already.
       transformIndexHtml(html) {
         return html
-          .replace('<title>DS Bot</title>', '<title>Open Bot</title>')
+          .replace('<title>DS Bot</title>', '<title>OC Bot</title>')
           .replace(
             '</head>',
             '    <link rel="stylesheet" href="/brand.css">\n'

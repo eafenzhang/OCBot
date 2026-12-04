@@ -1,15 +1,15 @@
-# plugins/openbot
+# plugins/ocbot
 
-Rune（Psychoscript JS）插件形态的 Open Bot。它不写 Rust，直接装进 OpenCode (Rune)。
+Rune（Psychoscript JS）插件形态的 OC Bot。它不写 Rust，直接装进 OpenCode (Rune)。
 
 ## 组成
 
 | 半边 | 文件 | 职责 |
 | --- | --- | --- |
-| App | `app.js` | 启动并看护 `openbot-engine`（Process 服务），每进程一次 |
+| App | `app.js` | 启动并看护 `ocbot-engine`（Process 服务），每进程一次 |
 | Window | `init.js` | 一个辅助窗口 + 一个隔离 web surface（`Embeds`），加载引擎托管的 UI |
 
-命令：`Open Bot`（`mod+shift+o`）打开窗口。
+命令：`OC Bot`（`mod+shift+o`）打开窗口。
 
 ## 需要的配置
 
@@ -18,9 +18,9 @@ Rune（Psychoscript JS）插件形态的 Open Bot。它不写 Rust，直接装�
 ```json
 {
   "plugin": {
-    "openbot": {
-      "enginePath": "C:/Program Files/OpenBot/openbot-engine.exe",
-      "uiDir": "C:/Program Files/OpenBot/resources/ui",
+    "ocbot": {
+      "enginePath": "C:/Program Files/OCBot/ocbot-engine.exe",
+      "uiDir": "C:/Program Files/OCBot/resources/ui",
       "port": 47831,
       "token": "change-me",
       "opencodeUrl": "http://127.0.0.1:4096",
@@ -35,7 +35,7 @@ Rune（Psychoscript JS）插件形态的 Open Bot。它不写 Rust，直接装�
 ```json
 {
   "plugin": {
-    "openbot": {
+    "ocbot": {
       "engineEntry": "D:/opencode/apps/engine/src/index.mjs",
       "runtime": "bun",
       "uiDir": "D:/opencode/ui/dist"
@@ -46,7 +46,7 @@ Rune（Psychoscript JS）插件形态的 Open Bot。它不写 Rust，直接装�
 
 ## 安装
 
-见 `scripts/install-plugin.ps1`。它把本目录复制到 Rune 的 `<data>/plugins/openbot`，
+见 `scripts/install-plugin.ps1`。它把本目录复制到 Rune 的 `<data>/plugins/ocbot`，
 下次启动时插件会要求一次「信任」。
 
 ## 已知限制

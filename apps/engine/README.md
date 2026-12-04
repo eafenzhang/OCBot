@@ -1,17 +1,17 @@
-# openbot-engine
+# ocbot-engine
 
 把 opencode 的 HTTP/SSE 能力翻译成 DS Bot 的 `api/bot` 契约，并托管 UI 静态文件。
 
 - 只监听 `127.0.0.1`。
-- 端口由 OS 分配（`OPENBOT_PORT=0`）。
+- 端口由 OS 分配（`OCBOT_PORT=0`）。
 - stdout 只输出一行握手 JSON，其余日志走 stderr。
 
 ## 运行
 
 ```powershell
-$env:OPENBOT_OPENCODE_URL = "http://127.0.0.1:4096"
-$env:OPENBOT_OPENCODE_AUTH = "Bearer <password>"
-$env:OPENBOT_UI_DIR = "D:\opencode\ui\dist"
+$env:OCBOT_OPENCODE_URL = "http://127.0.0.1:4096"
+$env:OCBOT_OPENCODE_AUTH = "Bearer <password>"
+$env:OCBOT_UI_DIR = "D:\opencode\ui\dist"
 bun run src/index.mjs
 ```
 

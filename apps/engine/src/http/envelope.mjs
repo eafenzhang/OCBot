@@ -10,7 +10,7 @@ export const fail = (message, code = 'bot/error', details) => ({
 })
 
 export const NOT_IMPLEMENTED = (endpoint) =>
-  fail(`Open Bot does not implement "${endpoint}" yet`, 'bot/not-implemented')
+  fail(`OC Bot does not implement "${endpoint}" yet`, 'bot/not-implemented')
 
 export function sendJson(res, body, status = 200) {
   const text = JSON.stringify(body)

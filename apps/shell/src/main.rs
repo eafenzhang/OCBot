@@ -1,20 +1,20 @@
-//! Open Bot's native entry point.
+//! OC Bot's native entry point.
 //!
 //! Skeleton only: this binary proves the crate graph links and prints the startup
 //! banner. The real window is a trimmed `opencode-rune` `apps/desktop`: Rune owns the
 //! window, tray, menus and updater, and the only surface is the CEF page served by the
 //! engine. See `docs/architecture.md` §5.1.
 
-use openbot_engine_host::parse_handshake;
-use openbot_surface::surface_url;
+use ocbot_engine_host::parse_handshake;
+use ocbot_surface::surface_url;
 
 fn main() {
-    let port = std::env::var("OPENBOT_ENGINE_PORT")
+    let port = std::env::var("OCBOT_ENGINE_PORT")
         .ok()
         .and_then(|value| value.parse::<u16>().ok());
-    let token = std::env::var("OPENBOT_TOKEN").unwrap_or_default();
+    let token = std::env::var("OCBOT_TOKEN").unwrap_or_default();
 
-    println!("Open Bot {}", env!("CARGO_PKG_VERSION"));
+    println!("OC Bot {}", env!("CARGO_PKG_VERSION"));
     match port {
         Some(port) => println!("engine surface: {}", surface_url(port, &token)),
         None => println!("engine not started (skeleton): run `pwsh scripts/dev.ps1` first"),

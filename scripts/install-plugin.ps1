@@ -1,4 +1,4 @@
-# Installs plugins/openbot into OpenCode (Rune)'s user plugin folder.
+# Installs plugins/ocbot into OpenCode (Rune)'s user plugin folder.
 #
 # Rune reads user plugins from <data>/plugins/<id> and asks for trust on first run.
 # <data> is derived from the app id "rune-opencode" (debug builds use
@@ -11,8 +11,8 @@ param(
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-$source = Join-Path $root "plugins/openbot"
-if (-not (Test-Path (Join-Path $source "plugin.toml"))) { throw "plugins/openbot is missing" }
+$source = Join-Path $root "plugins/ocbot"
+if (-not (Test-Path (Join-Path $source "plugin.toml"))) { throw "plugins/ocbot is missing" }
 
 $ids = if ($Debug) { @("rune-opencode.debug") } else { @("rune-opencode", "rune-opencode.debug") }
 $candidates = @()
@@ -48,11 +48,11 @@ if ($null -eq $data) {
   exit 1
 }
 
-$target = Join-Path $data "plugins/openbot"
+$target = Join-Path $data "plugins/ocbot"
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
 Remove-Item -Recurse -Force $target -ErrorAction SilentlyContinue
 Copy-Item -Recurse $source $target
 
 Write-Host "installed: $target"
 Write-Host "restart Rune, then approve the plugin's trust prompt."
-Write-Host "command: Open Bot (mod+shift+o)"
+Write-Host "command: OC Bot (mod+shift+o)"

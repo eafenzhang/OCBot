@@ -15,7 +15,7 @@ apps/engine/dist/
 target/
 
 # 本地数据与日志
-.openbot/
+.ocbot/
 *.log
 .env
 .env.*

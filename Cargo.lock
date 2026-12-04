@@ -3,17 +3,17 @@
 version = 4
 
 [[package]]
-name = "openbot-engine-host"
+name = "ocbot-engine-host"
 version = "0.0.0"
 
 [[package]]
-name = "openbot-shell"
+name = "ocbot-shell"
 version = "0.0.0"
 dependencies = [
- "openbot-engine-host",
- "openbot-surface",
+ "ocbot-engine-host",
+ "ocbot-surface",
 ]
 
 [[package]]
-name = "openbot-surface"
+name = "ocbot-surface"
 version = "0.0.0"

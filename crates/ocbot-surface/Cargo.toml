@@ -1,5 +1,5 @@
 [package]
-name = "openbot-engine-host"
+name = "ocbot-surface"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

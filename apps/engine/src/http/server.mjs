@@ -13,7 +13,7 @@ import { createTeam } from '../domain/team.mjs'
 import { fail, sendJson, sendText } from './envelope.mjs'
 
 const BODY_LIMIT = 1 * 1024 * 1024
-const COOKIE = 'openbot'
+const COOKIE = 'ocbot'
 
 export function startServer(config, { log }) {
   const feed = createFeed()

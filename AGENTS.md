@@ -1,8 +1,8 @@
-# Open Bot 仓库规则
+# OC Bot 仓库规则
 
 ## 这个项目是什么
 
-Open Bot = Rune 原生壳 + opencode `serve` + DS Bot 前端 + 一层把 opencode 翻译成
+OC Bot = Rune 原生壳 + opencode `serve` + DS Bot 前端 + 一层把 opencode 翻译成
 DS Bot `api/bot` 契约的兼容引擎。三层缺一不可：
 
 1. **壳**负责操作系统集成，不实现团队业务。
@@ -23,18 +23,18 @@ DS Bot `api/bot` 契约的兼容引擎。三层缺一不可：
 ## 分层与依赖方向
 
 ```
-apps/shell  ──►  crates/openbot-surface ──►  browser-pane (Rune)
+apps/shell  ──►  crates/ocbot-surface ──►  browser-pane (Rune)
      │
-     └────────►  crates/openbot-engine-host ──►  apps/engine (进程边界)
+     └────────►  crates/ocbot-engine-host ──►  apps/engine (进程边界)
 
-plugins/openbot ──►  apps/engine (进程边界，同一条契约)
+plugins/ocbot ──►  apps/engine (进程边界，同一条契约)
 apps/engine     ──►  opencode HTTP/SSE
 ui              ──►  api/bot (仅此)
 ```
 
 禁止反向依赖：引擎不 import 壳，UI 不 import 引擎内部模块，crates 不 import `apps/`。
 
-**两种宿主，一份协议。** `apps/shell` 与 `plugins/openbot` 都只能通过
+**两种宿主，一份协议。** `apps/shell` 与 `plugins/ocbot` 都只能通过
 `api/bot` 契约使用引擎；不允许插件形态给引擎加私有接口。
 
 ## 代码风格
@@ -50,7 +50,7 @@ ui              ──►  api/bot (仅此)
 
 - 引擎：`pwsh scripts/dev.ps1` 后手动打 `curl` 三个接口。
 - UI：在 CEF 或 Chrome 中打开 `http://127.0.0.1:<port>/`。
-- 壳：`cargo run -p openbot-shell`。
+- 壳：`cargo run -p ocbot-shell`。
 
 ## 提交
 
