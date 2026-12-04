@@ -58,12 +58,11 @@ export function createHandlers(ctx) {
       }
     }],
 
-    ['earlier', async (body) => {
-      const bot = resolveBot(body.botId)
-      const sessionId = typeof body.sessionId === 'string' ? body.sessionId : bot?.sessionId
-      if (!sessionId) return { items: [], cursor: null }
-      const page = await opencode.listMessages(sessionId, '?limit=100&order=asc')
-      return { items: projectMessages(page.data ?? []), cursor: null }
+    ['earlier', async () => {
+      // The follow snapshot already carries the whole log. Returning it here again is
+      // what made the window draw the same turns twice (once in "earlier", once in the
+      // main flow). Real paging comes with the part cursor; until then this is empty.
+      return { items: [], cursor: null }
     }],
 
     ['send', async (body) => {

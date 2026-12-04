@@ -7,6 +7,7 @@ import { createFeed } from '../routes/feed.mjs'
 import { connectSession } from '../routes/session.mjs'
 import { serveStatic } from '../routes/static.mjs'
 import { createOpencodeClient } from '../opencode/client.mjs'
+import { createHub } from '../opencode/hub.mjs'
 import { createTeam } from '../domain/team.mjs'
 import { fail, sendJson, sendText } from './envelope.mjs'
 
@@ -16,9 +17,10 @@ const COOKIE = 'openbot'
 export function startServer(config, { log }) {
   const feed = createFeed()
   const opencode = createOpencodeClient(config.opencode)
+  const hub = createHub({ opencode, log })
   const team = createTeam({ dataDir: config.dataDir, opencode, log })
   const handlers = createHandlers({ team, opencode, log, feed })
-  const ctx = { config, log, feed, opencode, team, handlers }
+  const ctx = { config, log, feed, opencode, hub, team, handlers }
   const authEnabled = config.token !== ''
 
   const server = createServer((req, res) => {
@@ -92,6 +94,9 @@ export function startServer(config, { log }) {
     return serveStatic(req, res, { uiDir: config.uiDir, pathname: path })
   }
 
+  // Start the shared event subscription once the server owns the client.
+  hub.start()
+
   return {
     server,
     feed,
@@ -102,7 +107,10 @@ export function startServer(config, { log }) {
         resolve(server.address())
       })
     }),
-    close: () => new Promise((resolve) => server.close(() => resolve())),
+    close: () => new Promise((resolve) => {
+      hub.stop()
+      server.close(() => resolve())
+    }),
   }
 }
 

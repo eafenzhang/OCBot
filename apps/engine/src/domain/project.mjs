@@ -17,6 +17,8 @@ const textOf = (message) => {
   return texts(message?.content)
 }
 
+export const messageText = textOf
+
 export function projectMessages(messages) {
   const items = []
   let turn = 0
