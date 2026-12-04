@@ -1,8 +1,12 @@
 // The dispatcher mirrors DS Bot's channel.js switch, but only for endpoints Open Bot
-// actually serves. Unknown endpoints are refused instead of failing the request, so a
-// newer UI can still boot against an older engine.
+// serves. Unknown endpoints are refused instead of failing the request, so a newer UI
+// can still boot against an older engine.
 
-import { NOT_IMPLEMENTED, fail, ok } from '../http/envelope.mjs'
+import { dirname, join } from 'node:path'
+import { homedir } from 'node:os'
+import { NOT_IMPLEMENTED, fail } from '../http/envelope.mjs'
+import { projectMessages } from '../domain/project.mjs'
+import { botView, buildState, modelRefOf } from '../domain/state.mjs'
 
 export const MVP_ENDPOINTS = new Set([
   'state', 'chat', 'earlier', 'send', 'stop-chat', 'models', 'efforts',
@@ -11,8 +15,129 @@ export const MVP_ENDPOINTS = new Set([
   'stage-image', 'folder-list', 'notices',
 ])
 
-// TODO(P1): replace each entry with the real handler as the vertical slice lands.
-const handlers = new Map()
+export function createHandlers(ctx) {
+  const { team, opencode } = ctx
+
+  const resolveBot = (id) => {
+    if (typeof id === 'string' && id !== '') {
+      const direct = team.bot(id)
+      if (direct) return direct
+      const bySession = team.state.bots.find((bot) => bot.sessionId === id)
+      if (bySession) return bySession
+    }
+    return team.main()
+  }
+
+  // The bot speaks through its opencode session's model; mirror it into the roster so
+  // the UI does not show its "pick a model" onboarding card. A session that never
+  // switched keeps its model only on the messages it produced.
+  async function mainModel() {
+    const main = team.main()
+    if (!main) return undefined
+    const session = await opencode.getSession(main.sessionId).catch(() => undefined)
+    if (session?.model) return session.model
+    const page = await opencode.listMessages(main.sessionId, '?limit=20&order=desc').catch(() => undefined)
+    return (page?.data ?? []).find((message) => message?.type === 'assistant' && message.model)?.model
+  }
+
+  const handlers = new Map([
+    ['state', async () => {
+      await team.ensure()
+      return buildState(team, { model: await mainModel() })
+    }],
+
+    ['chat', async (body) => {
+      await team.ensure()
+      const bot = resolveBot(body.botId)
+      if (!bot) throw Object.assign(new Error('Unknown Bot'), { code: 'bot/not-found' })
+      const page = await opencode.listMessages(bot.sessionId, '?limit=100&order=asc')
+      return {
+        sessionId: bot.sessionId,
+        items: projectMessages(page.data ?? []),
+        cursor: null,
+      }
+    }],
+
+    ['earlier', async (body) => {
+      const bot = resolveBot(body.botId)
+      const sessionId = typeof body.sessionId === 'string' ? body.sessionId : bot?.sessionId
+      if (!sessionId) return { items: [], cursor: null }
+      const page = await opencode.listMessages(sessionId, '?limit=100&order=asc')
+      return { items: projectMessages(page.data ?? []), cursor: null }
+    }],
+
+    ['send', async (body) => {
+      await team.ensure()
+      const bot = resolveBot(body.botId)
+      const sessionId = typeof body.sessionId === 'string' && body.sessionId !== ''
+        ? body.sessionId
+        : bot?.sessionId
+      const text = typeof body.text === 'string' ? body.text.trim() : ''
+      if (!sessionId) return fail('No session to send to', 'bot/not-found')
+      if (text === '') return fail('Nothing to send', 'bot/invalid')
+
+      const prompt = { text }
+      if (typeof body.requestId === 'string' && body.requestId !== '') prompt.id = body.requestId
+      const answer = await opencode.prompt(sessionId, prompt)
+      return { sessionId, messageId: answer?.data?.id ?? null }
+    }],
+
+    ['stop-chat', async (body) => {
+      const bot = resolveBot(body.botId)
+      if (!bot) return { interrupted: false }
+      const answer = await opencode.interrupt(bot.sessionId)
+      return { interrupted: answer?.interrupted !== false }
+    }],
+
+    ['models', async () => {
+      await team.ensure()
+      // Must match `state.modelsKey`, or the UI re-pulls state forever.
+      return { modelsKey: modelRefOf(await mainModel()) ?? 'none' }
+    }],
+    ['efforts', async () => ({ efforts: [] })],
+    ['notices', async () => ({ notices: [] })],
+
+    ['create-bot', async (body) => {
+      const bot = await team.createBot(body)
+      return botView(bot, undefined)
+    }],
+
+    ['update-bot', async (body) => {
+      const bot = await team.updateBot(String(body.botId ?? ''), body.patch ?? body)
+      if (!bot) return fail('Unknown Bot', 'bot/not-found')
+      return botView(bot, undefined)
+    }],
+
+    ['delete-bot', async (body) => {
+      const ok = await team.deleteBot(String(body.botId ?? ''))
+      return { deleted: ok }
+    }],
+
+    ['new-part', async (body) => {
+      const bot = resolveBot(body.botId)
+      if (!bot) return fail('Unknown Bot', 'bot/not-found')
+      // A part is a fresh session in opencode terms; the old one stays readable.
+      const session = await opencode.createSession({ location: { directory: process.env.OPENBOT_WORKSPACE || process.cwd() } })
+      bot.sessionId = session.id
+      bot.parts = [session.id]
+      team.save()
+      return botView(bot, undefined)
+    }],
+
+    ['folder-list', async (body) => {
+      const root = typeof body.path === 'string' && body.path !== '' ? body.path : homedir()
+      const { readdir, stat } = await import('node:fs/promises')
+      const entries = await readdir(root, { withFileTypes: true })
+      const folders = entries
+        .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
+        .slice(0, 200)
+        .map((entry) => ({ name: entry.name, path: join(root, entry.name) }))
+      return { path: root, parent: dirname(root), folders }
+    }],
+  ])
+
+  return handlers
+}
 
 export async function handleBot({ endpoint, payload }, ctx) {
   if (typeof endpoint !== 'string' || endpoint === '') {
@@ -22,19 +147,21 @@ export async function handleBot({ endpoint, payload }, ctx) {
     return fail('Payload must be an object or null', 'bot/invalid')
   }
 
-  const handler = handlers.get(endpoint)
+  const handler = ctx.handlers.get(endpoint)
   if (handler !== undefined) {
     try {
-      return ok(await handler(payload ?? {}, ctx))
+      const value = await handler(payload ?? {}, ctx)
+      // Handlers either return a value or a ready-made envelope (fail()).
+      if (value !== null && typeof value === 'object' && typeof value.ok === 'boolean') return value
+      return { ok: true, value }
     } catch (error) {
       ctx.log('error', 'endpoint failed', { endpoint, message: error?.message, code: error?.code })
       if (error?.code === 'opencode/http') return fail('opencode is unavailable', 'bot/unavailable')
+      if (error?.code === 'bot/not-found') return fail(error.message, 'bot/not-found')
       return fail(error?.message ?? 'Request failed', 'bot/internal')
     }
   }
 
-  // Unknown and known-but-unbuilt both land here: the UI must still boot and tell
-  // the user which screen is not ready instead of showing a transport error.
   ctx.log('warn', 'unimplemented endpoint', { endpoint, mvp: MVP_ENDPOINTS.has(endpoint) })
   return NOT_IMPLEMENTED(endpoint)
 }

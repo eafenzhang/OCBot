@@ -2,7 +2,8 @@
 // No SDK dependency: the routes are stable HTTP, and a dependency would pin us twice.
 
 export function createOpencodeClient({ url, auth }) {
-  const base = url.replace(/\/+$/, '')
+  // Every route below is under the server's `/api` prefix; `/` is its own web app.
+  const base = url.replace(/\/+$/, '') + '/api'
 
   const request = async (path, { method = 'GET', body, signal } = {}) => {
     const headers = { accept: 'application/json' }
@@ -31,8 +32,15 @@ export function createOpencodeClient({ url, auth }) {
     request,
     health: () => request('/app'),
     listSessions: () => request('/session'),
-    createSession: (body) => request('/session', { method: 'POST', body }),
-    getSession: (id) => request(`/session/${encodeURIComponent(id)}`),
+    // The server wraps payloads as `{ data }`; callers want the session itself.
+    createSession: async (body) => {
+      const answer = await request('/session', { method: 'POST', body })
+      return answer?.data ?? answer
+    },
+    getSession: async (id) => {
+      const answer = await request(`/session/${encodeURIComponent(id)}`)
+      return answer?.data ?? answer
+    },
     deleteSession: (id) => request(`/session/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     listMessages: (id, params = '') => request(`/session/${encodeURIComponent(id)}/message${params}`),
     prompt: (id, body, signal) =>

@@ -49,5 +49,3 @@ const bridge = {
 }
 
 if (typeof globalThis !== 'undefined') globalThis.dsBotApp = bridge
-
-export default bridge

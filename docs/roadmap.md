@@ -22,8 +22,13 @@
 
 - [x] `plugins/openbot/`：App 半边启动引擎，Window 半边用 `AddWindow` + `ui.embed`
 - [x] `scripts/install-plugin.ps1`
-- [ ] 用真实 opencode 实例跑通 `state` / `send` / `feed`
-- [ ] 记录启动耗时与隔离上下文的限制（通知、拖拽、下载）
+- [x] UI 构建（真实 DS Bot 源码，1162 个依赖包，2–3 秒出产物）
+- [x] `state` / `chat` / `send` / `stop-chat` / session follow 跑通真实 opencode
+- [x] 在浏览器中验证：真实会话历史、用户气泡、Bot 回复都能渲染
+- [ ] 修掉历史重复渲染（earlier 与主 flow 各画一遍）
+- [ ] 流式：用 `assistant-stream` 帧替代“整条落盘后再显示”
+- [ ] 审批 / 提问 / 模型目录 / 附件
+- [ ] 装进真实 Rune 插件目录并验收
 
 **验收**：`mod+shift+o` 打开 Open Bot 窗口，能发消息并看到流式回复。
 

@@ -34,7 +34,10 @@ export function serveStatic(req, res, { uiDir, pathname }) {
   if (!existsSync(file)) return placeholder(res)
 
   const type = TYPES[extname(file)] ?? 'application/octet-stream'
-  res.writeHead(200, { 'content-type': type, 'cache-control': type.startsWith('text/html') ? 'no-store' : 'public, max-age=31536000, immutable' })
+  // Only hashed build assets are immutable. bridge.js, brand.css and index.html keep
+  // their names across builds, so caching them would pin an old UI in the embed.
+  const immutable = pathname.startsWith('/assets/') && !type.startsWith('text/html')
+  res.writeHead(200, { 'content-type': type, 'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-store' })
   createReadStream(file).pipe(res)
 }
 

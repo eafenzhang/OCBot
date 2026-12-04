@@ -2,10 +2,12 @@
 // DS Bot's relative fetches and cookies work unchanged.
 
 import { createServer } from 'node:http'
-import { handleBot } from '../routes/bot.mjs'
+import { createHandlers, handleBot } from '../routes/bot.mjs'
 import { createFeed } from '../routes/feed.mjs'
 import { connectSession } from '../routes/session.mjs'
 import { serveStatic } from '../routes/static.mjs'
+import { createOpencodeClient } from '../opencode/client.mjs'
+import { createTeam } from '../domain/team.mjs'
 import { fail, sendJson, sendText } from './envelope.mjs'
 
 const BODY_LIMIT = 1 * 1024 * 1024
@@ -13,6 +15,10 @@ const COOKIE = 'openbot'
 
 export function startServer(config, { log }) {
   const feed = createFeed()
+  const opencode = createOpencodeClient(config.opencode)
+  const team = createTeam({ dataDir: config.dataDir, opencode, log })
+  const handlers = createHandlers({ team, opencode, log, feed })
+  const ctx = { config, log, feed, opencode, team, handlers }
   const authEnabled = config.token !== ''
 
   const server = createServer((req, res) => {
@@ -52,7 +58,7 @@ export function startServer(config, { log }) {
       if (!originAllowed(req, config)) return sendJson(res, fail('Bad origin', 'bot/refused'), 403)
       const body = await readJson(req)
       if (body === undefined) return sendJson(res, fail('Invalid JSON body', 'bot/invalid'))
-      const result = await handleBot(body, { config, log, feed })
+      const result = await handleBot(body, ctx)
       return sendJson(res, result)
     }
 
@@ -72,7 +78,7 @@ export function startServer(config, { log }) {
       if (!authed) return sendText(res, 'unauthorized', 401)
       const id = url.searchParams.get('id')
       if (!id) return sendJson(res, fail('Missing session id', 'bot/invalid'), 400)
-      connectSession(req, res, { id, after: Number.parseInt(url.searchParams.get('after') ?? '0', 10) || 0 })
+      connectSession(req, res, { id, after: Number.parseInt(url.searchParams.get('after') ?? '0', 10) || 0, ctx })
       return
     }
 
