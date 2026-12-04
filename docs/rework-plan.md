@@ -223,7 +223,7 @@ Get-ChildItem ui\dist\assets -Filter '*secret*','*connector*','*im-page*' -Error
 2. **终端**：`pty` `shell` → 现有 workspace-terminal 页面；
 3. **工作区**：`folders` `team-workspace` `changes-check` → `project` `vcs` `worktree`；
 4. **技能 / 插件**：`skill` `plugin` → 现有 Plugins 页；
-5. **群聊 / 多 Bot**（打开 flag）：先定义发言规则，再做 `room-*`；
+5. **群聊 / 多 Bot**（打开 flag）：发言规则与轮次算法见 [group-chat.md](group-chat.md)，按其中的 P1–P4 实施；
 6. **定时 / 后台**（打开 flag）：`experimental/automation` `job`。
 
 **验收**：一次任务能派给子 agent 并看到其过程；终端能执行命令；群聊里两个 Bot

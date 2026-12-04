@@ -2,7 +2,7 @@
 
 > 排期以「一名熟悉 Rust + Node 的工程师」为基准，单位为人周，含联调但不含上游发版等待。
 >
-> 功能取舍与逐阶段改造顺序见 [rework-plan.md](rework-plan.md)。
+> 功能取舍与逐阶段改造顺序见 [rework-plan.md](rework-plan.md)；群聊的语义与轮次算法见 [group-chat.md](group-chat.md)。
 
 ## P0 骨架（本轮）
 
