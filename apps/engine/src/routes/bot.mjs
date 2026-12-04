@@ -29,7 +29,7 @@ export const MVP_ENDPOINTS = new Set([
   'stage-image', 'stage-file', 'file-text', 'folder-list', 'notices',
   'providers', 'provider-detail', 'provider-save', 'provider-key', 'provider-remove', 'update-check',
   'workspace-list', 'workspace-read', 'workspace-watch', 'workspace-unwatch', 'workspace-open',
-  'create-room', 'update-room', 'delete-room', 'room-chat', 'group-rows', 'room-progress',
+  'create-room', 'update-room', 'delete-room', 'room-chat', 'group-rows', 'group-search', 'room-progress', 'room-todo',
   'stop-room-work', 'stop-member-work',
 ])
 
@@ -321,6 +321,23 @@ export function createHandlers(ctx) {
     ['group-rows', async (body) => rooms.rows(body.roomId ?? body.id, {
       from: Number.isInteger(body.from) ? body.from : 0,
       to: Number.isInteger(body.to) ? body.to : undefined,
+    })],
+
+    ['room-todo', async (body) => {
+      const room = rooms.todo(body.roomId ?? body.id, {
+        id: typeof body.id === 'string' ? body.id : undefined,
+        text: typeof body.text === 'string' ? body.text : undefined,
+        done: typeof body.done === 'boolean' ? body.done : undefined,
+        action: typeof body.action === 'string' ? body.action : undefined,
+      })
+      if (room === undefined) return fail('Unknown group chat', 'bot/not-found')
+      return Array.isArray(room.todos) ? room.todos : []
+    }],
+
+    ['group-search', async (body) => rooms.search(body.roomId ?? body.id, {
+      query: typeof body.query === 'string' ? body.query : '',
+      before: Number.isInteger(body.before) ? body.before : undefined,
+      offset: Number.isInteger(body.offset) ? body.offset : 0,
     })],
 
     ['room-progress', async (body) => {

@@ -98,6 +98,7 @@ export function buildState(team, { model, models = [], approvals = [], questions
       sessionId: room.sessionId,
       ownParts: [room.sessionId],
       parts: room.members.map((botId) => team.bot(botId)?.sessionId).filter(Boolean),
+      todos: Array.isArray(room.todos) ? room.todos : [],
     })),
     agents: [],
     sections: [],

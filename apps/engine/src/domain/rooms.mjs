@@ -204,6 +204,7 @@ export function createRooms({ team, opencode, log, dataDir, feed }) {
         mode: mode === 'admin' ? 'admin' : 'everyone',
         notice: '',
         createdAt: Date.now(),
+        todos: [],
       }
       team.state.rooms.push(room)
       team.save()
@@ -281,6 +282,63 @@ export function createRooms({ team, opencode, log, dataDir, feed }) {
         })
       }
       return turns
+    },
+
+    // The group's shared to-do list. Bots add items through the same endpoint the
+    // settings page uses.
+    todo(roomId, { id, text, done, action } = {}) {
+      const room = roomOf(roomId)
+      if (room === undefined) return undefined
+      if (!Array.isArray(room.todos)) room.todos = []
+      if (action === 'clear') {
+        room.todos = room.todos.filter((item) => !item.done)
+      } else if (action === 'remove' && typeof id === 'string') {
+        room.todos = room.todos.filter((item) => item.id !== id)
+      } else if (typeof id === 'string') {
+        const item = room.todos.find((entry) => entry.id === id)
+        if (item !== undefined && typeof done === 'boolean') item.done = done
+      } else if (typeof text === 'string' && text.trim() !== '') {
+        room.todos.push({
+          id: 'todo_' + randomBytes(3).toString('hex'),
+          text: text.trim().slice(0, 200),
+          done: false,
+          at: Date.now(),
+        })
+      }
+      team.save()
+      return room
+    },
+
+    // Full-text search over the room's lines, newest first, each hit with its neighbours.
+    search(roomId, { query = '', before = undefined, offset = 0, limit = 20 } = {}) {
+      const room = roomOf(roomId)
+      if (room === undefined) return { results: [], hasMore: false }
+      const needle = String(query ?? '').trim().toLowerCase()
+      if (needle === '') return { results: [], hasMore: false }
+      const list = records(room.id)
+      const line = (row) => row === undefined ? undefined : {
+        seq: row.seq,
+        text: row.text,
+        time: row.at,
+        ...(row.botId === undefined ? {} : { botId: row.botId, name: team.bot(row.botId)?.name ?? row.name }),
+      }
+      const hits = []
+      for (let index = 0; index < list.length; index += 1) {
+        const row = list[index]
+        if (row.kind !== undefined) continue
+        if (!String(row.text ?? '').toLowerCase().includes(needle)) continue
+        hits.push({
+          ...line(row),
+          before: line(list[index - 1]),
+          after: line(list[index + 1]),
+        })
+      }
+      hits.reverse()
+      const start = Number.isInteger(before)
+        ? Math.max(0, hits.findIndex((hit) => hit.seq < before))
+        : Math.max(0, Number.isInteger(offset) ? offset : 0)
+      const page = hits.slice(start, start + limit)
+      return { results: page, hasMore: start + limit < hits.length }
     },
 
     rows(roomId, { from = 0, to = undefined } = {}) {

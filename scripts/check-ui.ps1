@@ -18,7 +18,7 @@ if (-not (Test-Path (Join-Path $Dist 'index.html'))) { throw "ui/dist is missing
 $removed = @(
   'connectors-page', 'im-page', 'phone-page', 'api-page', 'local-agents-page',
   'capability-settings', 'browser-settings', 'schedules', 'services-settings',
-  'group-settings', 'feedback'
+  'feedback'
 )
 
 $problems = @()
