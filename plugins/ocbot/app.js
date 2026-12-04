@@ -91,7 +91,7 @@ module.exports = plugin.defineApp((ctx) => {
         try {
             Process.Spawn({
                 program: "cmd.exe",
-                args: ["/c", "ping -n 4 127.0.0.1 >nul & start \"\" msedge --app=" + url + " --window-size=1280,840"],
+                args: ["/c", "ping -n 4 127.0.0.1 >nul & start msedge --app=" + url + " --window-size=1280,840"],
                 stderrFile: true,
             });
             probe("window");
