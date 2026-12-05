@@ -449,12 +449,14 @@ try {
     const body = document.createElement('div')
     body.style.cssText = 'line-height:1.7;opacity:.9'
     body.textContent = '…'
-    wrap.append(head, body)
-    button.addEventListener('click', () => { void load(body, button) })
-    return { wrap, body, load: () => load(body, button) }
+    const recent = document.createElement('div')
+    recent.style.cssText = 'margin-top:6px;font-size:12px;opacity:.65'
+    wrap.append(head, body, recent)
+    button.addEventListener('click', () => { void load(body, recent, button) })
+    return { wrap, body, recent, load: () => load(body, recent, button) }
   }
 
-  async function load(body, button) {
+  async function load(body, recent, button) {
     button.disabled = true
     try {
       const response = await fetch('/api/bot', {
@@ -481,6 +483,32 @@ try {
         `${value.steps || 0} ${labels.steps}`,
         `${value.activeDays || 0} ${labels.days}`,
       ].join(' · ')
+      try {
+        const hourlyResponse = await fetch('/api/bot', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ endpoint: 'usage-hourly', payload: { hours: 24 } }),
+        })
+        const hourly = await hourlyResponse.json()
+        const rows = hourly?.value?.hours ?? []
+        if (rows.length === 0) {
+          recent.textContent = ZH ? '近 24 小时：从本次启动开始记录' : 'Last 24h: recording since this start'
+        } else {
+          const sum = rows.reduce((acc, row) => {
+            const t = row.tokens ?? {}
+            acc.tokens += (t.input || 0) + (t.output || 0) + (t.reasoning || 0)
+            acc.cost += row.cost || 0
+            acc.steps += row.steps || 0
+            return acc
+          }, { tokens: 0, cost: 0, steps: 0 })
+          recent.textContent = (ZH ? '近 24 小时：' : 'Last 24h: ') + fmt(sum.tokens) + ' Token · '
+            + sum.cost.toFixed(3) + ' · ' + sum.steps + (ZH ? ' 步' : ' steps')
+        }
+      } catch {
+        recent.textContent = ''
+      }
+
       body.title = [
         'input ' + fmt(tokens.input),
         'output ' + fmt(tokens.output),

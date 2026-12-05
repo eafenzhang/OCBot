@@ -16,6 +16,7 @@ import { createWorkspace } from '../domain/workspace.mjs'
 import { createRooms } from '../domain/rooms.mjs'
 import { createUpdate } from '../domain/update.mjs'
 import { createTerminals } from '../domain/terminal.mjs'
+import { createUsage } from '../domain/usage.mjs'
 import { createApprovals } from '../domain/approvals.mjs'
 import { createForms } from '../domain/forms.mjs'
 import { createTeam } from '../domain/team.mjs'
@@ -39,6 +40,7 @@ export function startServer(config, { log }) {
   const staged = createStaged({ dataDir: config.dataDir, log })
   const workspace = createWorkspace({ team, log })
   const terminals = createTerminals({ log, workspace })
+  const usage = createUsage({ dataDir: config.dataDir, opencode, log })
   const rooms = createRooms({ team, opencode, log, dataDir: config.dataDir, feed })
   const update = createUpdate({ dataDir: config.dataDir, log, version: process.env.OCBOT_VERSION })
   const hub = createHub({
@@ -60,8 +62,8 @@ export function startServer(config, { log }) {
       }
     },
   })
-  const handlers = createHandlers({ team, opencode, catalog, approvals, forms, history, staged, workspace, rooms, update, terminals, log, feed })
-  const ctx = { config, log, feed, opencode, hub, catalog, team, approvals, forms, history, staged, workspace, rooms, update, terminals, handlers }
+  const handlers = createHandlers({ team, opencode, catalog, approvals, forms, history, staged, workspace, rooms, update, terminals, usage, log, feed })
+  const ctx = { config, log, feed, opencode, hub, catalog, team, approvals, forms, history, staged, workspace, rooms, update, terminals, usage, handlers }
 
   // Liveness for the idle exit: requests keep the engine alive, and open SSE streams
   // (a visible window) keep it alive even when it is otherwise quiet.
@@ -187,6 +189,7 @@ export function startServer(config, { log }) {
   return {
     server,
     feed,
+    usage,
     activity,
     listen: () => new Promise((resolve, reject) => {
       server.once('error', reject)

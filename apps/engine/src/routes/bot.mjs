@@ -31,13 +31,13 @@ export const MVP_ENDPOINTS = new Set([
   'providers', 'provider-detail', 'provider-save', 'provider-key', 'provider-remove', 'update-check',
   'settings-get', 'settings-set',
   'workspace-list', 'workspace-read', 'workspace-watch', 'workspace-unwatch', 'workspace-open', 'terminal-run', 'usage-summary',
-  'terminal-open', 'terminal-list', 'terminal-read', 'terminal-input', 'terminal-resize', 'terminal-close', 'terminal-shells',
+  'terminal-open', 'terminal-list', 'terminal-read', 'terminal-input', 'terminal-resize', 'terminal-close', 'terminal-shells', 'usage-hourly', 'usage-sample',
   'create-room', 'update-room', 'delete-room', 'room-chat', 'group-rows', 'group-search', 'room-progress', 'room-todo',
   'stop-room-work', 'stop-member-work',
 ])
 
 export function createHandlers(ctx) {
-  const { team, opencode, catalog, approvals, forms, staged, workspace, rooms, update, terminals } = ctx
+  const { team, opencode, catalog, approvals, forms, staged, workspace, rooms, update, terminals, usage } = ctx
 
   const resolveBot = (id) => {
     if (typeof id === 'string' && id !== '') {
@@ -394,6 +394,13 @@ export function createHandlers(ctx) {
     ['terminal-resize', async (body) => ({ resized: terminals.resize(body.id, body.cols, body.rows) })],
     ['terminal-close', async (body) => ({ closed: terminals.close(body.id) })],
     ['terminal-shells', async () => ({ shells: terminals.shells() })],
+
+    // Usage recorded since this engine started (the ledger cannot look further back).
+    ['usage-sample', async () => ({ recorded: (await usage.sample()) !== undefined })],
+
+    ['usage-hourly', async (body) => ({
+      hours: await usage.hourly({ hours: Number.isInteger(body.hours) ? body.hours : 24 }),
+    })],
 
     // The bottom drawer's command line: one command per line, run in the Bot's folder.
     ['terminal-run', async (body) => {

@@ -58,6 +58,9 @@ async function main() {
     ms: Date.now() - startedAt,
   }) + '\n')
 
+  // Hourly usage starts from this run; opencode keeps no history to backfill.
+  void app.usage?.start?.()
+
   trace(`ready pid=${process.pid} port=${address.port}`)
   log('info', 'engine listening', { port: address.port, ui: config.uiDir || null })
 
