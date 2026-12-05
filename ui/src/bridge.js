@@ -541,44 +541,93 @@ try {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true })
   else start()
 } catch { /* usage row is optional */ }
-  // A character grid, not a line buffer: cursor addressing, erase, insert/delete lines
-  // and scroll regions are what full-screen programs need. Colours are ignored.
+  // A character grid with the 16 ANSI colours. Positions, erases, inserts, scroll
+  // regions and the alternate screen are applied to the grid; SGR colours are kept per
+  // cell and drawn as spans. Extended (256/truecolour) codes are consumed but not shown.
   function createScreen(pre, cols, rows) {
+    const FG = ['#1b1f27', '#e05561', '#3fb950', '#d29922', '#4c8dff', '#b083f0', '#39c5cf', '#d5d9e0']
+    const FG_BRIGHT = ['#5c6370', '#ff6b6b', '#56d364', '#e3b341', '#79b8ff', '#d2a8ff', '#56d4dd', '#ffffff']
+    const BG = ['#0f1115', '#5a1e22', '#1b3a24', '#3d2f12', '#16305a', '#3a2450', '#123a3d', '#c9ced6']
+    const BG_BRIGHT = ['#3a3f4a', '#8b2b33', '#2a5a36', '#5c471b', '#234a86', '#573676', '#1d5a60', '#ffffff']
     const size = { cols: Math.max(20, cols || 100), rows: Math.max(6, rows || 30) }
     const blank = () => Array(size.cols).fill(' ')
+    const zero = () => Array(size.cols).fill(0)
     let grid = Array.from({ length: size.rows }, () => blank())
+    let attrs = Array.from({ length: size.rows }, () => zero())
+    let style = { fg: '', bg: '', bold: false }
+    const styles = [{ fg: '', bg: '', bold: false }]
+    const index = new Map([['', 0]])
     let cx = 0
     let cy = 0
     let top = 0
     let bottom = size.rows - 1
 
+    const styleId = () => {
+      const key = style.fg + '|' + style.bg + '|' + (style.bold ? '1' : '')
+      const known = index.get(key)
+      if (known !== undefined) return known
+      const id = styles.length
+      styles.push({ ...style })
+      index.set(key, id)
+      return id
+    }
+    const resetRow = (y) => { grid[y] = blank(); attrs[y] = zero() }
+
     const render = () => {
-      pre.textContent = grid.map((row) => row.join('').replace(/\s+$/, '')).join('\n')
+      const fragment = document.createDocumentFragment()
+      for (let y = 0; y < size.rows; y += 1) {
+        let runStart = 0
+        let runStyle = attrs[y][0] ?? 0
+        const flush = (end) => {
+          if (end <= runStart) return
+          const text = grid[y].slice(runStart, end).join('')
+          if (text.trim() !== '') {
+            const span = document.createElement('span')
+            const s = styles[runStyle]
+            if (s?.fg) span.style.color = s.fg
+            if (s?.bg) span.style.background = s.bg
+            if (s?.bold) span.style.fontWeight = '600'
+            span.textContent = text
+            fragment.append(span)
+          } else {
+            fragment.append(document.createTextNode(text))
+          }
+        }
+        for (let x = 1; x < size.cols; x += 1) {
+          const id = attrs[y][x] ?? 0
+          if (id === runStyle) continue
+          flush(x)
+          runStart = x
+          runStyle = id
+        }
+        flush(size.cols)
+        if (y < size.rows - 1) fragment.append(document.createTextNode('\n'))
+      }
+      pre.replaceChildren(fragment)
       pre.scrollTop = pre.scrollHeight
     }
+
     const resize = (nextCols, nextRows) => {
       const c = Math.max(20, nextCols || size.cols)
       const r = Math.max(6, nextRows || size.rows)
       if (c === size.cols && r === size.rows) return
-      const next = Array.from({ length: r }, (_, y) => Array.from({ length: c }, (_, x) => grid[y]?.[x] ?? ' '))
+      grid = Array.from({ length: r }, (_, y) => Array.from({ length: c }, (_, x) => grid[y]?.[x] ?? ' '))
+      attrs = Array.from({ length: r }, (_, y) => Array.from({ length: c }, (_, x) => attrs[y]?.[x] ?? 0))
       size.cols = c
       size.rows = r
-      grid = next
       top = 0
       bottom = r - 1
       cx = Math.min(cx, c - 1)
       cy = Math.min(cy, r - 1)
       render()
     }
-    const scrollUp = () => { grid.splice(top, 1); grid.splice(bottom, 0, blank()) }
-    const scrollDown = () => { grid.splice(bottom, 1); grid.splice(top, 0, blank()) }
-    const lineFeed = () => {
-      if (cy === bottom) scrollUp()
-      else if (cy < size.rows - 1) cy += 1
-    }
+    const scrollUp = () => { grid.splice(top, 1); grid.splice(bottom, 0, blank()); attrs.splice(top, 1); attrs.splice(bottom, 0, zero()) }
+    const scrollDown = () => { grid.splice(bottom, 1); grid.splice(top, 0, blank()); attrs.splice(bottom, 1); attrs.splice(top, 0, zero()) }
+    const lineFeed = () => { if (cy === bottom) scrollUp(); else if (cy < size.rows - 1) cy += 1 }
     const put = (ch) => {
       if (cx >= size.cols) { cx = 0; lineFeed() }
       grid[cy][cx] = ch
+      attrs[cy][cx] = styleId()
       cx += 1
     }
 
@@ -600,27 +649,28 @@ try {
         case 'G': cx = Math.max(0, Math.min(size.cols - 1, n - 1)); break
         case 'd': cy = Math.max(0, Math.min(size.rows - 1, n - 1)); break
         case 'J':
-          if (args[0] === 2 || args[0] === 3) grid = Array.from({ length: size.rows }, () => blank())
+          if (args[0] === 2 || args[0] === 3) { grid = Array.from({ length: size.rows }, () => blank()); attrs = Array.from({ length: size.rows }, () => zero()) }
           else if (args[0] === 1) {
-            for (let y = 0; y < cy; y += 1) grid[y] = blank()
-            for (let x = 0; x <= cx; x += 1) grid[cy][x] = ' '
+            for (let y = 0; y < cy; y += 1) resetRow(y)
+            for (let x = 0; x <= cx; x += 1) { grid[cy][x] = ' '; attrs[cy][x] = 0 }
           } else {
-            for (let x = cx; x < size.cols; x += 1) grid[cy][x] = ' '
-            for (let y = cy + 1; y < size.rows; y += 1) grid[y] = blank()
+            for (let x = cx; x < size.cols; x += 1) { grid[cy][x] = ' '; attrs[cy][x] = 0 }
+            for (let y = cy + 1; y < size.rows; y += 1) resetRow(y)
           }
           break
         case 'K': {
           const mode = args[0] || 0
-          if (mode === 0) for (let x = cx; x < size.cols; x += 1) grid[cy][x] = ' '
-          else if (mode === 1) for (let x = 0; x <= cx; x += 1) grid[cy][x] = ' '
-          else grid[cy] = blank()
+          const from = mode === 1 ? 0 : cx
+          const to = mode === 0 ? size.cols : cx + 1
+          if (mode === 2) { grid[cy] = blank(); attrs[cy] = zero() }
+          else for (let x = from; x < to; x += 1) { grid[cy][x] = ' '; attrs[cy][x] = 0 }
           break
         }
-        case 'L': for (let k = 0; k < n; k += 1) { grid.splice(cy, 0, blank()); grid.splice(bottom + 1, 1) } break
-        case 'M': for (let k = 0; k < n; k += 1) { grid.splice(cy, 1); grid.splice(bottom, 0, blank()) } break
-        case 'P': grid[cy].splice(cx, n); grid[cy].push(...Array(n).fill(' ')); break
-        case '@': grid[cy].splice(cx, 0, ...Array(n).fill(' ')); grid[cy].length = size.cols; break
-        case 'X': for (let k = 0; k < n; k += 1) grid[cy][cx + k] = ' '; break
+        case 'L': for (let k = 0; k < n; k += 1) { grid.splice(cy, 0, blank()); grid.splice(bottom + 1, 1); attrs.splice(cy, 0, zero()); attrs.splice(bottom + 1, 1) } break
+        case 'M': for (let k = 0; k < n; k += 1) { grid.splice(cy, 1); grid.splice(bottom, 0, blank()); attrs.splice(cy, 1); attrs.splice(bottom, 0, zero()) } break
+        case 'P': grid[cy].splice(cx, n); grid[cy].push(...Array(n).fill(' ')); attrs[cy].splice(cx, n); attrs[cy].push(...Array(n).fill(0)); break
+        case '@': grid[cy].splice(cx, 0, ...Array(n).fill(' ')); grid[cy].length = size.cols; attrs[cy].splice(cx, 0, ...Array(n).fill(0)); attrs[cy].length = size.cols; break
+        case 'X': for (let k = 0; k < n; k += 1) { grid[cy][cx + k] = ' '; attrs[cy][cx + k] = 0 } break
         case 'S': for (let k = 0; k < n; k += 1) scrollUp(); break
         case 'T': for (let k = 0; k < n; k += 1) scrollDown(); break
         case 'r':
@@ -629,9 +679,31 @@ try {
           cx = 0
           cy = top
           break
+        case 'm': {
+          if (args.length === 0) { style = { fg: '', bg: '', bold: false }; break }
+          for (let k = 0; k < args.length; k += 1) {
+            const a = args[k]
+            if (a === 0) style = { fg: '', bg: '', bold: false }
+            else if (a === 1) style.bold = true
+            else if (a === 22) style.bold = false
+            else if (a === 39) style.fg = ''
+            else if (a === 49) style.bg = ''
+            else if (a >= 30 && a <= 37) style.fg = FG[a - 30]
+            else if (a >= 90 && a <= 97) style.fg = FG_BRIGHT[a - 90]
+            else if (a >= 40 && a <= 47) style.bg = BG[a - 40]
+            else if (a >= 100 && a <= 107) style.bg = BG_BRIGHT[a - 100]
+            else if (a === 38 || a === 48) {
+              const mode = args[k + 1]
+              if (mode === 5) k += 2
+              else if (mode === 2) k += 4
+            }
+          }
+          break
+        }
         case 'h': case 'l':
           if (raw.includes('1049') || raw.includes('47') || raw.includes('1047')) {
             grid = Array.from({ length: size.rows }, () => blank())
+            attrs = Array.from({ length: size.rows }, () => zero())
             cx = 0
             cy = 0
           }
@@ -671,7 +743,18 @@ try {
       }
       render()
     }
-    return { write, resize, clear: () => { grid = Array.from({ length: size.rows }, () => blank()); cx = 0; cy = 0; render() }, size }
+    return {
+      write,
+      resize,
+      clear: () => {
+        grid = Array.from({ length: size.rows }, () => blank())
+        attrs = Array.from({ length: size.rows }, () => zero())
+        cx = 0
+        cy = 0
+        render()
+      },
+      size,
+    }
   }// Interactive mode for the drawer: keystrokes go to a PTY, output is appended after
 // stripping ANSI. The command mode stays the default so nothing regresses.
 try {
