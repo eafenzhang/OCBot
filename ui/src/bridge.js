@@ -513,54 +513,114 @@ try {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true })
   else start()
 } catch { /* usage row is optional */ }
-  // A tiny line model instead of raw text: carriage return repositions, backspace
-  // removes, CSI K/J erase. Enough for a shell prompt to redraw itself without the
-  // duplicated lines a raw append produced. Full-screen programs still need a real
-  // emulator; this only aims at command output.
-  function createScreen(pre) {
-    const MAX_LINES = 3000
-    const lines = []
-    let current = []
-    let cursor = 0
-    const commit = () => {
-      lines.push(current.join(''))
-      current = []
-      cursor = 0
-      if (lines.length > MAX_LINES) lines.splice(0, lines.length - MAX_LINES)
-    }
+  // A character grid, not a line buffer: cursor addressing, erase, insert/delete lines
+  // and scroll regions are what full-screen programs need. Colours are ignored.
+  function createScreen(pre, cols, rows) {
+    const size = { cols: Math.max(20, cols || 100), rows: Math.max(6, rows || 30) }
+    const blank = () => Array(size.cols).fill(' ')
+    let grid = Array.from({ length: size.rows }, () => blank())
+    let cx = 0
+    let cy = 0
+    let top = 0
+    let bottom = size.rows - 1
+
     const render = () => {
-      pre.textContent = lines.join('\n') + (lines.length ? '\n' : '') + current.join('')
+      pre.textContent = grid.map((row) => row.join('').replace(/\s+$/, '')).join('\n')
       pre.scrollTop = pre.scrollHeight
     }
+    const resize = (nextCols, nextRows) => {
+      const c = Math.max(20, nextCols || size.cols)
+      const r = Math.max(6, nextRows || size.rows)
+      if (c === size.cols && r === size.rows) return
+      const next = Array.from({ length: r }, (_, y) => Array.from({ length: c }, (_, x) => grid[y]?.[x] ?? ' '))
+      size.cols = c
+      size.rows = r
+      grid = next
+      top = 0
+      bottom = r - 1
+      cx = Math.min(cx, c - 1)
+      cy = Math.min(cy, r - 1)
+      render()
+    }
+    const scrollUp = () => { grid.splice(top, 1); grid.splice(bottom, 0, blank()) }
+    const scrollDown = () => { grid.splice(bottom, 1); grid.splice(top, 0, blank()) }
+    const lineFeed = () => {
+      if (cy === bottom) scrollUp()
+      else if (cy < size.rows - 1) cy += 1
+    }
+    const put = (ch) => {
+      if (cx >= size.cols) { cx = 0; lineFeed() }
+      grid[cy][cx] = ch
+      cx += 1
+    }
+
+    const csi = (raw, command) => {
+      const args = raw.replace(/^[?>!]/, '').split(';').map((value) => {
+        const n = Number.parseInt(value, 10)
+        return Number.isFinite(n) ? n : 0
+      })
+      const n = args[0] || 1
+      switch (command) {
+        case 'H': case 'f':
+          cy = Math.min(size.rows - 1, Math.max(0, (args[0] || 1) - 1))
+          cx = Math.min(size.cols - 1, Math.max(0, (args[1] || 1) - 1))
+          break
+        case 'A': cy = Math.max(0, cy - n); break
+        case 'B': cy = Math.min(size.rows - 1, cy + n); break
+        case 'C': cx = Math.min(size.cols - 1, cx + n); break
+        case 'D': cx = Math.max(0, cx - n); break
+        case 'G': cx = Math.max(0, Math.min(size.cols - 1, n - 1)); break
+        case 'd': cy = Math.max(0, Math.min(size.rows - 1, n - 1)); break
+        case 'J':
+          if (args[0] === 2 || args[0] === 3) grid = Array.from({ length: size.rows }, () => blank())
+          else if (args[0] === 1) {
+            for (let y = 0; y < cy; y += 1) grid[y] = blank()
+            for (let x = 0; x <= cx; x += 1) grid[cy][x] = ' '
+          } else {
+            for (let x = cx; x < size.cols; x += 1) grid[cy][x] = ' '
+            for (let y = cy + 1; y < size.rows; y += 1) grid[y] = blank()
+          }
+          break
+        case 'K': {
+          const mode = args[0] || 0
+          if (mode === 0) for (let x = cx; x < size.cols; x += 1) grid[cy][x] = ' '
+          else if (mode === 1) for (let x = 0; x <= cx; x += 1) grid[cy][x] = ' '
+          else grid[cy] = blank()
+          break
+        }
+        case 'L': for (let k = 0; k < n; k += 1) { grid.splice(cy, 0, blank()); grid.splice(bottom + 1, 1) } break
+        case 'M': for (let k = 0; k < n; k += 1) { grid.splice(cy, 1); grid.splice(bottom, 0, blank()) } break
+        case 'P': grid[cy].splice(cx, n); grid[cy].push(...Array(n).fill(' ')); break
+        case '@': grid[cy].splice(cx, 0, ...Array(n).fill(' ')); grid[cy].length = size.cols; break
+        case 'X': for (let k = 0; k < n; k += 1) grid[cy][cx + k] = ' '; break
+        case 'S': for (let k = 0; k < n; k += 1) scrollUp(); break
+        case 'T': for (let k = 0; k < n; k += 1) scrollDown(); break
+        case 'r':
+          top = Math.max(0, (args[0] || 1) - 1)
+          bottom = Math.min(size.rows - 1, (args[1] || size.rows) - 1)
+          cx = 0
+          cy = top
+          break
+        case 'h': case 'l':
+          if (raw.includes('1049') || raw.includes('47') || raw.includes('1047')) {
+            grid = Array.from({ length: size.rows }, () => blank())
+            cx = 0
+            cy = 0
+          }
+          break
+        default: break
+      }
+    }
+
     const write = (text) => {
       for (let i = 0; i < text.length; i += 1) {
         const ch = text[i]
         if (ch === '\u001b') {
-          // CSI / OSC: consume without rendering.
           const next = text[i + 1]
           if (next === '[') {
             let j = i + 2
-            while (j < text.length && !/[A-Za-z@]/.test(text[j])) j += 1
-            const param = text.slice(i + 2, j).replace(/^[?]/, '')
-            const command = text[j]
-            const args = param.split(';').map((value) => Number.parseInt(value, 10) || 0)
-            if (command === 'G') { cursor = Math.max(0, (args[0] || 1) - 1) }
-            else if (command === 'C') { cursor += args[0] || 1 }
-            else if (command === 'D') { cursor = Math.max(0, cursor - (args[0] || 1)) }
-            else if (command === 'P') { current.splice(cursor, args[0] || 1) }
-            else if (command === '@') { current.splice(cursor, 0, ...Array(args[0] || 1).fill(' ')) }
-            else if (command === 'X') {
-              for (let k = 0; k < (args[0] || 1); k += 1) current[cursor + k] = ' '
-            } else if (command === 'K') {
-              const mode = param === '1' ? 1 : param === '2' ? 2 : 0
-              if (mode === 0) current = current.slice(0, cursor)
-              else if (mode === 1) current = current.map((c, at) => (at < cursor ? ' ' : c))
-              else { current = []; cursor = 0 }
-            } else if (command === 'J') {
-              lines.length = 0
-              current = []
-              cursor = 0
-            }
+            while (j < text.length && !/[A-Za-z@`]/.test(text[j])) j += 1
+            csi(text.slice(i + 2, j), text[j])
             i = j
             continue
           }
@@ -574,23 +634,17 @@ try {
           i += 1
           continue
         }
-        if (ch === '\n') { commit(); continue }
-        if (ch === '\r') { cursor = 0; continue }
-        if (ch === '\b') { if (cursor > 0) cursor -= 1; continue }
-        if (ch === '\t') {
-          const spaces = 4 - (cursor % 4)
-          for (let k = 0; k < spaces; k += 1) { current[cursor] = ' '; cursor += 1 }
-          continue
-        }
-        if (ch === '\u0007') continue
-        current[cursor] = ch
-        cursor += 1
+        if (ch === '\n') { lineFeed(); cx = 0; continue }
+        if (ch === '\r') { cx = 0; continue }
+        if (ch === '\b') { cx = Math.max(0, cx - 1); continue }
+        if (ch === '\t') { cx = Math.min(size.cols - 1, (Math.floor(cx / 4) + 1) * 4); continue }
+        if (ch === '\u0007' || ch === '\u0000') continue
+        put(ch)
       }
       render()
     }
-    return { write, clear: () => { lines.length = 0; current = []; cursor = 0; render() } }
-  }
-// Interactive mode for the drawer: keystrokes go to a PTY, output is appended after
+    return { write, resize, clear: () => { grid = Array.from({ length: size.rows }, () => blank()); cx = 0; cy = 0; render() }, size }
+  }// Interactive mode for the drawer: keystrokes go to a PTY, output is appended after
 // stripping ANSI. The command mode stays the default so nothing regresses.
 try {
   const boot = () => {
@@ -601,7 +655,7 @@ try {
     const pre = drawer.querySelector('pre')
     const field = drawer.querySelector('input')
     const state = { id: null, after: 0, timer: null, on: false }
-    const screen = createScreen(pre)
+    let screen = createScreen(pre)
 
     const send = async (data) => {
       if (!state.id) return
@@ -652,9 +706,10 @@ try {
 
     const start = async () => {
       if (state.on) { await stop(); return }
-      screen.clear()
       const cols = Math.max(40, Math.floor((window.innerWidth - 24) / 8))
       const rows = Math.max(10, Math.floor((window.innerHeight * 0.38 - 90) / 16))
+      screen.clear()
+      screen.resize(cols, rows)
       const response = await fetch('/api/bot', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
