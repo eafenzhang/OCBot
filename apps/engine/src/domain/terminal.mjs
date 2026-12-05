@@ -15,6 +15,10 @@ export function createTerminals({ log, workspace }) {
   const shellOf = () => process.env.OCBOT_SHELL || 'powershell.exe'
 
   function open({ sessionId, cols = 100, rows = 30, shell } = {}) {
+    // The PTY is Bun-only; a source run under Node has no terminal to offer.
+    if (typeof Bun === 'undefined' || typeof Bun.Terminal !== 'function') {
+      throw Object.assign(new Error('The interactive terminal needs the packaged engine'), { code: 'terminal/unsupported' })
+    }
     const id = randomUUID()
     const cwd = workspace.root(sessionId)
     const entry = {

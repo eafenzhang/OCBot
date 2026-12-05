@@ -68,6 +68,21 @@ powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -BaseUrl https://ex
 4. 详情面板：思考强度滑杆能改，`state.bots[0].effort` 跟随
 5. 新建 → 新建群聊：选管理员与成员；普通消息只有管理员回，`@成员` 只叫该成员
 
+## 验收记录（2026-12-05）
+
+- 静态：25 个引擎 JS 全部通过 `node --check`；UI 117 chunk、`check-ui` 通过；启动器 `cargo build` 通过
+- 接口矩阵（旁路 47899，源码引擎）：31/31 通过，覆盖鉴权、health、UI、state、chat、
+  unsupported/not-implemented、providers/provider-detail/efforts、provider-save 拒绝、
+  usage 三项、settings 读写、update-check、autostart、workspace 读与路径逃逸、终端（源码模式
+  正确返回 `bot/unsupported`）、房间创建/行/待办/搜索/改名/删除、Bot 建删
+- 打包引擎终端：PTY 打开、输入输出、关闭均通过
+- 界面：设置 6 组；关于页更新/用量/开机自启三行齐全；模型页显示 Provider；终端命令模式与
+  交互模式均可用；群聊用户消息 + 管理员回复渲染正常，无重复气泡
+- 打包：两版安装包重建，`smoke.ps1` 8/8 通过
+
+发现并修复：源码模式调用 `terminal-open` 时报 “could not be started”，改为明确的
+`bot/unsupported`（提示需要打包引擎）。
+
 ## 建议的后续顺序
 
 1. 群聊 P3（待办、搜索、管理员未点名提示）—— 与现有后端一致，风险低

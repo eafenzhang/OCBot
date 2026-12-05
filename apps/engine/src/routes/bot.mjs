@@ -380,12 +380,18 @@ export function createHandlers(ctx) {
     }],
 
     ['terminal-open', async (body) => {
-      const session = terminals.open({
+      let session
+      try {
+        session = terminals.open({
         sessionId: body.sessionId,
         cols: body.cols,
         rows: body.rows,
-        shell: typeof body.shell === 'string' && body.shell !== '' ? body.shell : undefined,
-      })
+          shell: typeof body.shell === 'string' && body.shell !== '' ? body.shell : undefined,
+        })
+      } catch (error) {
+        if (error?.code === 'terminal/unsupported') return fail(error.message, 'bot/unsupported')
+        throw error
+      }
       return session ?? fail('The terminal could not be started', 'bot/unavailable')
     }],
     ['terminal-list', async () => ({ terminals: terminals.list() })],
