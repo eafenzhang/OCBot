@@ -434,3 +434,117 @@ try {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true })
   else start()
 } catch { /* usage row is optional */ }
+// Interactive mode for the drawer: keystrokes go to a PTY, output is appended after
+// stripping ANSI. The command mode stays the default so nothing regresses.
+try {
+  const boot = () => {
+    const drawer = document.querySelector('[data-ocbot-terminal]')
+    if (!drawer || drawer.getAttribute('data-interactive-bound')) return
+    drawer.setAttribute('data-interactive-bound', 'true')
+    const head = drawer.firstElementChild
+    const pre = drawer.querySelector('pre')
+    const field = drawer.querySelector('input')
+    const state = { id: null, after: 0, timer: null, on: false }
+
+    const strip = (text) => text
+      .replace(/\u001b\][^\u0007]*\u0007/g, '')
+      .replace(/\u001b\[[0-9;?]*[a-zA-Z]/g, '')
+      .replace(/\r\n/g, '\n')
+      .replace(/\r/g, '\n')
+
+    const send = async (data) => {
+      if (!state.id) return
+      await fetch('/api/bot', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ endpoint: 'terminal-input', payload: { id: state.id, data } }),
+      }).catch(() => {})
+    }
+
+    const poll = async () => {
+      if (!state.on || !state.id) return
+      try {
+        const response = await fetch('/api/bot', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ endpoint: 'terminal-read', payload: { id: state.id, after: state.after } }),
+        })
+        const body = await response.json()
+        if (body?.ok === true) {
+          const value = body.value ?? {}
+          state.after = value.seq ?? state.after
+          const text = (value.chunks ?? []).map((chunk) => chunk.text).join('')
+          if (text) {
+            pre.textContent += strip(text)
+            pre.scrollTop = pre.scrollHeight
+          }
+          if (value.closed === true) { state.on = false; return }
+        }
+      } catch { /* keep polling */ }
+      state.timer = setTimeout(poll, 300)
+    }
+
+    const stop = async () => {
+      state.on = false
+      if (state.timer) clearTimeout(state.timer)
+      state.timer = null
+      if (state.id) {
+        const id = state.id
+        state.id = null
+        await fetch('/api/bot', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ endpoint: 'terminal-close', payload: { id } }),
+        }).catch(() => {})
+      }
+    }
+
+    const start = async () => {
+      if (state.on) { await stop(); return }
+      pre.textContent = ''
+      const cols = Math.max(40, Math.floor((window.innerWidth - 24) / 8))
+      const rows = Math.max(10, Math.floor((window.innerHeight * 0.38 - 90) / 16))
+      const response = await fetch('/api/bot', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ endpoint: 'terminal-open', payload: { cols, rows } }),
+      })
+      const body = await response.json()
+      if (body?.ok !== true) { pre.textContent = '! ' + (body?.error?.message ?? 'terminal failed'); return }
+      state.id = body.value.id
+      state.after = 0
+      state.on = true
+      field.value = ''
+      field.focus()
+      void poll()
+    }
+
+    const keys = { Enter: '\r', Backspace: '\u007f', Tab: '\t', Escape: '\u001b', ArrowUp: '\u001b[A', ArrowDown: '\u001b[B', ArrowRight: '\u001b[C', ArrowLeft: '\u001b[D', Home: '\u001b[H', End: '\u001b[F', Delete: '\u001b[3~' }
+    field.addEventListener('keydown', (event) => {
+      if (!state.on) return
+      if (event.ctrlKey && (event.key === 'c' || event.key === 'C')) { event.preventDefault(); void send('\u0003'); return }
+      if (event.ctrlKey && (event.key === 'l' || event.key === 'L')) { event.preventDefault(); void send('\u000c'); return }
+      if (keys[event.key] !== undefined) { event.preventDefault(); void send(keys[event.key]); return }
+      if (event.key.length === 1 && !event.ctrlKey && !event.metaKey) { event.preventDefault(); void send(event.key) }
+    })
+
+    const toggle = document.createElement('button')
+    toggle.type = 'button'
+    toggle.textContent = '交互'
+    toggle.style.cssText = 'background:transparent;border:1px solid rgba(128,128,128,.35);color:inherit;border-radius:6px;padding:2px 8px;cursor:pointer'
+    toggle.addEventListener('click', () => { void start(); toggle.textContent = state.on ? '交互中' : '交互' })
+    head.insertBefore(toggle, head.querySelector('button'))
+
+    const closeButton = [...head.querySelectorAll('button')].find((b) => b.textContent === '×')
+    closeButton?.addEventListener('click', () => { void stop() })
+  }
+
+  const wait = setInterval(() => {
+    if (document.querySelector('[data-ocbot-terminal]')) { boot(); }
+  }, 500)
+  setTimeout(() => clearInterval(wait), 60_000)
+} catch { /* interactive mode is optional */ }

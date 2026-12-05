@@ -30,12 +30,13 @@ export const MVP_ENDPOINTS = new Set([
   'stage-image', 'stage-file', 'file-text', 'folder-list', 'notices',
   'providers', 'provider-detail', 'provider-save', 'provider-key', 'provider-remove', 'update-check',
   'workspace-list', 'workspace-read', 'workspace-watch', 'workspace-unwatch', 'workspace-open', 'terminal-run', 'usage-summary',
+  'terminal-open', 'terminal-list', 'terminal-read', 'terminal-input', 'terminal-resize', 'terminal-close', 'terminal-shells',
   'create-room', 'update-room', 'delete-room', 'room-chat', 'group-rows', 'group-search', 'room-progress', 'room-todo',
   'stop-room-work', 'stop-member-work',
 ])
 
 export function createHandlers(ctx) {
-  const { team, opencode, catalog, approvals, forms, staged, workspace, rooms, update } = ctx
+  const { team, opencode, catalog, approvals, forms, staged, workspace, rooms, update, terminals } = ctx
 
   const resolveBot = (id) => {
     if (typeof id === 'string' && id !== '') {
@@ -375,6 +376,22 @@ export function createHandlers(ctx) {
         },
       }
     }],
+
+    ['terminal-open', async (body) => {
+      const session = terminals.open({
+        sessionId: body.sessionId,
+        cols: body.cols,
+        rows: body.rows,
+        shell: typeof body.shell === 'string' && body.shell !== '' ? body.shell : undefined,
+      })
+      return session ?? fail('The terminal could not be started', 'bot/unavailable')
+    }],
+    ['terminal-list', async () => ({ terminals: terminals.list() })],
+    ['terminal-read', async (body) => terminals.read(body.id, { after: Number.isInteger(body.after) ? body.after : 0 })],
+    ['terminal-input', async (body) => ({ written: terminals.input(body.id, body.data) })],
+    ['terminal-resize', async (body) => ({ resized: terminals.resize(body.id, body.cols, body.rows) })],
+    ['terminal-close', async (body) => ({ closed: terminals.close(body.id) })],
+    ['terminal-shells', async () => ({ shells: terminals.shells() })],
 
     // The bottom drawer's command line: one command per line, run in the Bot's folder.
     ['terminal-run', async (body) => {

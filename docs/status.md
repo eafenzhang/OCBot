@@ -23,7 +23,8 @@
 - 工作区：`workspace-list` `workspace-read` `workspace-watch`（路径逃逸被拒）
 - 群聊：创建/删除、`everyone` 模式、`admin` 模式 + `@点名`、实时追加、群记录持久化、
   群搜索（`Ctrl+Shift+F`）、群设置页（改名/公告/模式/成员/背景/删除）、群待办接口
-- 终端：底部抽屉（`Ctrl+`` 或右下角 `>_`），在 Bot 的工作目录执行命令
+- 终端：底部抽屉（`Ctrl+`` 或右下角 `>_`）。默认命令模式（一行一条，结果回显）；
+  切「交互」得到真正的 PowerShell PTY（`Bun.Terminal`），可 `cd`、连续输入、Ctrl+C
 - 用量：关于页「用量（全部会话）」：token、花费、会话、提问、步骤、活跃天
 
 ### 界面（构建期裁剪 third_party，不改进源码）
@@ -38,7 +39,7 @@
 | 问题 | 影响 | 位置 |
 | --- | --- | --- |
 
-| 终端是命令抽屉 | 一次一行命令，不能跑交互式程序（vim、top） | `ui/src/bridge.js` |
+| 交互终端无光标控制 | ANSI 被剥离，vim/top 这类全屏程序不可用 | `ui/src/bridge.js` |
 | 用量是汇总 | 只有总数与花费，没有按小时图表 | opencode 只提供 totals |
 | 子会话视图未做 | 子 agent 过程只在工具卡里可见 | classic UI 依赖 |
 | 更新只支持整包 | 无增量、无签名以外的校验 | `updates.md` |
