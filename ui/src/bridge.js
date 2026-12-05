@@ -394,7 +394,12 @@ try {
       const value = answer.value ?? {}
       const tokens = value.tokens ?? {}
       const total = (tokens.input || 0) + (tokens.output || 0) + (tokens.reasoning || 0)
+      const activity = Array.isArray(value.activity) ? value.activity : []
+      const peak = Math.max(1, ...activity.map((day) => day.steps || 0))
+      const bars = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█']
+      const spark = activity.map((day) => bars[Math.min(7, Math.floor(((day.steps || 0) / peak) * 8))]).join('')
       body.textContent = [
+        spark ? spark : '',
         `${fmt(total)} ${labels.tokens}`,
         `${(value.cost || 0).toFixed(3)} ${labels.cost}`,
         `${value.sessions || 0} ${labels.sessions}`,

@@ -367,6 +367,7 @@ export function createHandlers(ctx) {
         activeDays: data.activeDays ?? 0,
         streak: data.streak ?? 0,
         cost: typeof data.cost === 'number' ? data.cost : 0,
+        activity: Array.isArray(data.activity) ? data.activity.slice(-14).map((entry) => ({ date: entry.date, steps: entry.steps ?? 0 })) : [],
         tokens: {
           input: tokens.input ?? 0,
           output: tokens.output ?? 0,
