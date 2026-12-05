@@ -513,6 +513,83 @@ try {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true })
   else start()
 } catch { /* usage row is optional */ }
+  // A tiny line model instead of raw text: carriage return repositions, backspace
+  // removes, CSI K/J erase. Enough for a shell prompt to redraw itself without the
+  // duplicated lines a raw append produced. Full-screen programs still need a real
+  // emulator; this only aims at command output.
+  function createScreen(pre) {
+    const MAX_LINES = 3000
+    const lines = []
+    let current = []
+    let cursor = 0
+    const commit = () => {
+      lines.push(current.join(''))
+      current = []
+      cursor = 0
+      if (lines.length > MAX_LINES) lines.splice(0, lines.length - MAX_LINES)
+    }
+    const render = () => {
+      pre.textContent = lines.join('\n') + (lines.length ? '\n' : '') + current.join('')
+      pre.scrollTop = pre.scrollHeight
+    }
+    const write = (text) => {
+      for (let i = 0; i < text.length; i += 1) {
+        const ch = text[i]
+        if (ch === '\u001b') {
+          // CSI / OSC: consume without rendering.
+          const next = text[i + 1]
+          if (next === '[') {
+            let j = i + 2
+            while (j < text.length && !/[A-Za-z@]/.test(text[j])) j += 1
+            const param = text.slice(i + 2, j).replace(/^[?]/, '')
+            const command = text[j]
+            const args = param.split(';').map((value) => Number.parseInt(value, 10) || 0)
+            if (command === 'G') { cursor = Math.max(0, (args[0] || 1) - 1) }
+            else if (command === 'C') { cursor += args[0] || 1 }
+            else if (command === 'D') { cursor = Math.max(0, cursor - (args[0] || 1)) }
+            else if (command === 'P') { current.splice(cursor, args[0] || 1) }
+            else if (command === '@') { current.splice(cursor, 0, ...Array(args[0] || 1).fill(' ')) }
+            else if (command === 'X') {
+              for (let k = 0; k < (args[0] || 1); k += 1) current[cursor + k] = ' '
+            } else if (command === 'K') {
+              const mode = param === '1' ? 1 : param === '2' ? 2 : 0
+              if (mode === 0) current = current.slice(0, cursor)
+              else if (mode === 1) current = current.map((c, at) => (at < cursor ? ' ' : c))
+              else { current = []; cursor = 0 }
+            } else if (command === 'J') {
+              lines.length = 0
+              current = []
+              cursor = 0
+            }
+            i = j
+            continue
+          }
+          if (next === ']') {
+            const bell = text.indexOf('\u0007', i + 2)
+            const st = text.indexOf('\u001b\\', i + 2)
+            const end = bell >= 0 ? bell : st
+            i = end >= 0 ? end : text.length
+            continue
+          }
+          i += 1
+          continue
+        }
+        if (ch === '\n') { commit(); continue }
+        if (ch === '\r') { cursor = 0; continue }
+        if (ch === '\b') { if (cursor > 0) cursor -= 1; continue }
+        if (ch === '\t') {
+          const spaces = 4 - (cursor % 4)
+          for (let k = 0; k < spaces; k += 1) { current[cursor] = ' '; cursor += 1 }
+          continue
+        }
+        if (ch === '\u0007') continue
+        current[cursor] = ch
+        cursor += 1
+      }
+      render()
+    }
+    return { write, clear: () => { lines.length = 0; current = []; cursor = 0; render() } }
+  }
 // Interactive mode for the drawer: keystrokes go to a PTY, output is appended after
 // stripping ANSI. The command mode stays the default so nothing regresses.
 try {
@@ -524,12 +601,7 @@ try {
     const pre = drawer.querySelector('pre')
     const field = drawer.querySelector('input')
     const state = { id: null, after: 0, timer: null, on: false }
-
-    const strip = (text) => text
-      .replace(/\u001b\][^\u0007]*\u0007/g, '')
-      .replace(/\u001b\[[0-9;?]*[a-zA-Z]/g, '')
-      .replace(/\r\n/g, '\n')
-      .replace(/\r/g, '\n')
+    const screen = createScreen(pre)
 
     const send = async (data) => {
       if (!state.id) return
@@ -555,10 +627,7 @@ try {
           const value = body.value ?? {}
           state.after = value.seq ?? state.after
           const text = (value.chunks ?? []).map((chunk) => chunk.text).join('')
-          if (text) {
-            pre.textContent += strip(text)
-            pre.scrollTop = pre.scrollHeight
-          }
+          if (text) screen.write(text)
           if (value.closed === true) { state.on = false; return }
         }
       } catch { /* keep polling */ }
@@ -583,14 +652,16 @@ try {
 
     const start = async () => {
       if (state.on) { await stop(); return }
-      pre.textContent = ''
+      screen.clear()
       const cols = Math.max(40, Math.floor((window.innerWidth - 24) / 8))
       const rows = Math.max(10, Math.floor((window.innerHeight * 0.38 - 90) / 16))
       const response = await fetch('/api/bot', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({ endpoint: 'terminal-open', payload: { cols, rows } }),
+        // cmd.exe echoes once and does its own line editing, which the line model
+        // renders cleanly; PowerShell's PSReadLine redraws on every key.
+        body: JSON.stringify({ endpoint: 'terminal-open', payload: { cols, rows, shell: 'cmd.exe' } }),
       })
       const body = await response.json()
       if (body?.ok !== true) { pre.textContent = '! ' + (body?.error?.message ?? 'terminal failed'); return }
