@@ -29,6 +29,7 @@ export const MVP_ENDPOINTS = new Set([
   'create-bot', 'update-bot', 'delete-bot', 'create-room', 'room-chat',
   'stage-image', 'stage-file', 'file-text', 'folder-list', 'notices',
   'providers', 'provider-detail', 'provider-save', 'provider-key', 'provider-remove', 'update-check',
+  'settings-get', 'settings-set',
   'workspace-list', 'workspace-read', 'workspace-watch', 'workspace-unwatch', 'workspace-open', 'terminal-run', 'usage-summary',
   'terminal-open', 'terminal-list', 'terminal-read', 'terminal-input', 'terminal-resize', 'terminal-close', 'terminal-shells',
   'create-room', 'update-room', 'delete-room', 'room-chat', 'group-rows', 'group-search', 'room-progress', 'room-todo',
@@ -428,6 +429,9 @@ export function createHandlers(ctx) {
     // The panel's "open" actions belong to the desktop shell (reveal in Finder, open in
     // an editor). Answer success so the click settles; nothing else to do here.
     ['workspace-open', async (body) => ({ path: String(body.path ?? '') })],
+    ['settings-get', async () => update.settings()],
+    ['settings-set', async (body) => update.saveSettings(body ?? {})],
+
     // A manual check from the About page; the launcher also stages updates on its own.
     ['update-check', async () => update.check()],
 

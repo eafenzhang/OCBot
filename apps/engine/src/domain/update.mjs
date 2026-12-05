@@ -5,7 +5,7 @@
 // can tell the user a new version is out without them running anything.
 
 import { createPublicKey, verify } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 const parseVersion = (value) => String(value ?? '')
@@ -43,8 +43,32 @@ async function readText(url) {
 
 export function createUpdate({ dataDir, log, version }) {
   const current = String(version ?? '0.1.0')
+  const settingsPath = join(dataDir, 'settings.json')
+
+  // Only the two keys this feature owns; the rest of the file is written back untouched.
+  const ALLOWED = ['updateUrl', 'updatePublicKey']
 
   return {
+    async settings() {
+      const stored = await readSettings(dataDir)
+      const view = {}
+      for (const key of ALLOWED) view[key] = typeof stored[key] === 'string' ? stored[key] : ''
+      return view
+    },
+
+    async saveSettings(patch) {
+      const stored = await readSettings(dataDir)
+      for (const key of ALLOWED) {
+        if (typeof patch?.[key] !== 'string') continue
+        const value = patch[key].trim()
+        if (value === '') delete stored[key]
+        else stored[key] = value
+      }
+      await writeFile(settingsPath, JSON.stringify(stored, null, 2) + '\n', 'utf8')
+      log('info', 'settings saved', { keys: ALLOWED.filter((key) => typeof patch?.[key] === 'string') })
+      return this.settings()
+    },
+
     async check() {
       const settings = await readSettings(dataDir)
       const url = process.env.OCBOT_UPDATE_URL || settings.updateUrl || ''

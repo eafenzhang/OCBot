@@ -104,7 +104,81 @@ try {
     button.className = 'bt-soft bt-soft-sm'
     button.textContent = text.check
     button.addEventListener('click', () => { void check(line, button) })
-    wrap.append(title, line, button)
+
+    // The update source, editable here so the feature is usable without hand-editing
+    // settings.json.
+    const details = document.createElement('details')
+    details.style.cssText = 'margin-top:10px'
+    const summary = document.createElement('summary')
+    summary.textContent = ZH ? '更新源' : 'Update source'
+    summary.style.cssText = 'cursor:pointer;opacity:.7;font-size:12px'
+    const form = document.createElement('div')
+    form.style.cssText = 'display:flex;flex-direction:column;gap:6px;margin-top:8px'
+    const urlInput = document.createElement('input')
+    urlInput.type = 'text'
+    urlInput.placeholder = 'https://example.com/ocbot/manifest.json'
+    urlInput.spellcheck = false
+    urlInput.style.cssText = 'width:100%;background:transparent;border:1px solid rgba(128,128,128,.35);border-radius:6px;padding:5px 8px;color:inherit;font-size:12px'
+    const keyInput = document.createElement('input')
+    keyInput.type = 'text'
+    keyInput.placeholder = ZH ? '公钥（可选，base64）' : 'Public key (optional, base64)'
+    keyInput.spellcheck = false
+    keyInput.style.cssText = urlInput.style.cssText
+    const saveRow = document.createElement('div')
+    saveRow.style.cssText = 'display:flex;align-items:center;gap:8px'
+    const save = document.createElement('button')
+    save.type = 'button'
+    save.className = 'bt-soft bt-soft-sm'
+    save.textContent = ZH ? '保存' : 'Save'
+    const status = document.createElement('span')
+    status.style.cssText = 'font-size:12px;opacity:.7'
+    saveRow.append(save, status)
+    form.append(urlInput, keyInput, saveRow)
+    details.append(summary, form)
+    wrap.append(title, line, button, details)
+
+    let loaded = false
+    details.addEventListener('toggle', async () => {
+      if (!details.open || loaded) return
+      loaded = true
+      try {
+        const response = await fetch('/api/bot', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ endpoint: 'settings-get', payload: {} }),
+        })
+        const body = await response.json()
+        if (body?.ok === true) {
+          urlInput.value = body.value?.updateUrl ?? ''
+          keyInput.value = body.value?.updatePublicKey ?? ''
+        }
+      } catch { /* leave empty */ }
+    })
+
+    save.addEventListener('click', async () => {
+      save.disabled = true
+      status.textContent = ZH ? '保存中…' : 'Saving…'
+      try {
+        const response = await fetch('/api/bot', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            endpoint: 'settings-set',
+            payload: { updateUrl: urlInput.value.trim(), updatePublicKey: keyInput.value.trim() },
+          }),
+        })
+        const body = await response.json()
+        status.textContent = body?.ok === true
+          ? (ZH ? '已保存' : 'Saved')
+          : (ZH ? '保存失败' : 'Save failed')
+      } catch (error) {
+        status.textContent = ZH ? '保存失败' : 'Save failed'
+      } finally {
+        save.disabled = false
+      }
+    })
     return wrap
   }
 
