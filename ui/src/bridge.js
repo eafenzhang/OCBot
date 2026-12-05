@@ -562,6 +562,22 @@ try {
     let top = 0
     let bottom = size.rows - 1
 
+    // xterm's 256-colour cube as rgb(); indices below 16 fall back to the palette.
+    const xterm256 = (n) => {
+      const index = Number(n) || 0
+      if (index < 16) return FG[index] ?? ''
+      if (index >= 232) {
+        const grey = 8 + (index - 232) * 10
+        return 'rgb(' + grey + ',' + grey + ',' + grey + ')'
+      }
+      const cube = index - 16
+      const steps = [0, 95, 135, 175, 215, 255]
+      const r = steps[Math.floor(cube / 36) % 6]
+      const g = steps[Math.floor(cube / 6) % 6]
+      const b = steps[cube % 6]
+      return 'rgb(' + r + ',' + g + ',' + b + ')'
+    }
+
     const styleId = () => {
       const key = style.fg + '|' + style.bg + '|' + (style.bold ? '1' : '')
       const known = index.get(key)
@@ -694,8 +710,16 @@ try {
             else if (a >= 100 && a <= 107) style.bg = BG_BRIGHT[a - 100]
             else if (a === 38 || a === 48) {
               const mode = args[k + 1]
-              if (mode === 5) k += 2
-              else if (mode === 2) k += 4
+              let colour = ''
+              if (mode === 5) {
+                colour = xterm256(args[k + 2] ?? 0)
+                k += 2
+              } else if (mode === 2) {
+                colour = 'rgb(' + (args[k + 2] ?? 0) + ',' + (args[k + 3] ?? 0) + ',' + (args[k + 4] ?? 0) + ')'
+                k += 4
+              }
+              if (a === 38) style.fg = colour
+              else style.bg = colour
             }
           }
           break
@@ -864,3 +888,71 @@ try {
   }, 500)
   setTimeout(() => clearInterval(wait), 60_000)
 } catch { /* interactive mode is optional */ }
+// Start with Windows: a checkbox in the About page, backed by a Startup shortcut.
+try {
+  const ZH = (navigator.language || '').toLowerCase().startsWith('zh')
+  const text = {
+    title: ZH ? '启动' : 'Startup',
+    auto: ZH ? '开机自启' : 'Start with Windows',
+    unsupported: ZH ? '仅安装版可用' : 'Only in the installed app',
+  }
+
+  let row = null
+  function place() {
+    const page = document.querySelector('.bt-settings-page[data-page="about"]')
+    if (!page) { row?.remove(); row = null; return }
+    if (row && page.contains(row)) return
+    row = document.createElement('div')
+    row.setAttribute('data-ocbot-autostart', '')
+    row.style.cssText = 'margin:12px 0 8px;padding:10px 14px;border:1px solid rgba(128,128,128,.28);border-radius:10px;font-size:13px;display:flex;align-items:center;gap:10px'
+    const label = document.createElement('label')
+    label.style.cssText = 'display:flex;align-items:center;gap:8px;cursor:pointer'
+    const box = document.createElement('input')
+    box.type = 'checkbox'
+    const name = document.createElement('span')
+    name.textContent = text.auto
+    label.append(box, name)
+    const note = document.createElement('span')
+    note.style.cssText = 'font-size:12px;opacity:.6'
+    row.append(label, note)
+    page.append(row)
+
+    const refresh = async () => {
+      try {
+        const response = await fetch('/api/bot', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ endpoint: 'autostart-get', payload: {} }),
+        })
+        const body = await response.json()
+        const value = body?.value ?? {}
+        box.checked = value.enabled === true
+        box.disabled = value.available !== true
+        note.textContent = value.available === true ? '' : text.unsupported
+      } catch { note.textContent = '' }
+    }
+    box.addEventListener('change', async () => {
+      box.disabled = true
+      try {
+        await fetch('/api/bot', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ endpoint: 'autostart-set', payload: { enabled: box.checked } }),
+        })
+      } catch { /* keep the box as it was */ }
+      box.disabled = false
+      void refresh()
+    })
+    void refresh()
+  }
+
+  const start = () => {
+    if (typeof MutationObserver !== 'function') return
+    new MutationObserver(place).observe(document.body, { childList: true, subtree: true })
+    place()
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true })
+  else start()
+} catch { /* autostart row is optional */ }

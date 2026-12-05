@@ -29,7 +29,7 @@ export const MVP_ENDPOINTS = new Set([
   'create-bot', 'update-bot', 'delete-bot', 'create-room', 'room-chat',
   'stage-image', 'stage-file', 'file-text', 'folder-list', 'notices',
   'providers', 'provider-detail', 'provider-save', 'provider-key', 'provider-remove', 'update-check',
-  'settings-get', 'settings-set',
+  'settings-get', 'settings-set', 'autostart-get', 'autostart-set',
   'workspace-list', 'workspace-read', 'workspace-watch', 'workspace-unwatch', 'workspace-open', 'terminal-run', 'usage-summary',
   'terminal-open', 'terminal-list', 'terminal-read', 'terminal-input', 'terminal-resize', 'terminal-close', 'terminal-shells', 'usage-hourly', 'usage-sample',
   'create-room', 'update-room', 'delete-room', 'room-chat', 'group-rows', 'group-search', 'room-progress', 'room-todo',
@@ -37,7 +37,7 @@ export const MVP_ENDPOINTS = new Set([
 ])
 
 export function createHandlers(ctx) {
-  const { team, opencode, catalog, approvals, forms, staged, workspace, rooms, update, terminals, usage } = ctx
+  const { team, opencode, catalog, approvals, forms, staged, workspace, rooms, update, terminals, usage, autostart } = ctx
 
   const resolveBot = (id) => {
     if (typeof id === 'string' && id !== '') {
@@ -436,6 +436,9 @@ export function createHandlers(ctx) {
     // The panel's "open" actions belong to the desktop shell (reveal in Finder, open in
     // an editor). Answer success so the click settles; nothing else to do here.
     ['workspace-open', async (body) => ({ path: String(body.path ?? '') })],
+    ['autostart-get', async () => autostart.status()],
+    ['autostart-set', async (body) => autostart.set(body?.enabled === true)],
+
     ['settings-get', async () => update.settings()],
     ['settings-set', async (body) => update.saveSettings(body ?? {})],
 
