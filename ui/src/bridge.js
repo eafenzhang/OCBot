@@ -190,3 +190,247 @@ try {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true })
   else start()
 } catch { /* the update row is optional */ }
+// A command drawer at the bottom of the window. It runs one command per line in the
+// Bot's folder through the engine, which keeps the output here instead of pretending to
+// be a full terminal: interactive programs are a later step.
+try {
+  const ZH = (navigator.language || '').toLowerCase().startsWith('zh')
+  const text = {
+    title: ZH ? '终端' : 'Terminal',
+    clear: ZH ? '清空' : 'Clear',
+    close: ZH ? '关闭' : 'Close',
+    placeholder: ZH ? '输入命令，回车运行' : 'Type a command, press Enter',
+    running: ZH ? '运行中…' : 'Running…',
+    toggle: ZH ? '终端' : 'Terminal',
+  }
+
+  const state = { open: false, busy: false, root: null }
+  let drawer = null
+  let output = null
+  let input = null
+  let toggle = null
+
+  const append = (line) => {
+    if (!output) return
+    output.textContent += line
+    output.scrollTop = output.scrollHeight
+  }
+
+  async function run(command) {
+    if (state.busy) return
+    state.busy = true
+    append('$ ' + command + '\n')
+    try {
+      const response = await fetch('/api/bot', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ endpoint: 'terminal-run', payload: { command } }),
+      })
+      const body = await response.json()
+      if (body?.ok !== true) append('! ' + (body?.error?.message ?? 'failed') + '\n')
+      else {
+        const value = body.value ?? {}
+        if (value.output) append(value.output.endsWith('\n') ? value.output : value.output + '\n')
+        if (value.code) append('(exit ' + value.code + ')\n')
+      }
+    } catch (error) {
+      append('! ' + (error?.message ?? String(error)) + '\n')
+    } finally {
+      state.busy = false
+      input?.focus()
+    }
+  }
+
+  function build() {
+    const box = document.createElement('div')
+    box.setAttribute('data-ocbot-terminal', '')
+    box.style.cssText = [
+      'position:fixed', 'left:0', 'right:0', 'bottom:0', 'height:38vh', 'display:none',
+      'background:#0f1115', 'color:#d7dae0', 'border-top:1px solid rgba(128,128,128,.3)',
+      'z-index:2147483000', 'font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace',
+      'box-shadow:0 -8px 24px rgba(0,0,0,.35)',
+    ].join(';')
+
+    const head = document.createElement('div')
+    head.style.cssText = 'display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:1px solid rgba(128,128,128,.2)'
+    const title = document.createElement('span')
+    title.textContent = text.title
+    title.style.cssText = 'flex:1;opacity:.8'
+    const clear = document.createElement('button')
+    clear.type = 'button'
+    clear.textContent = text.clear
+    clear.style.cssText = 'background:transparent;border:1px solid rgba(128,128,128,.35);color:inherit;border-radius:6px;padding:2px 8px;cursor:pointer'
+    clear.onclick = () => { if (output) output.textContent = '' }
+    const close = document.createElement('button')
+    close.type = 'button'
+    close.textContent = '×'
+    close.setAttribute('aria-label', text.close)
+    close.style.cssText = 'background:transparent;border:0;color:inherit;font-size:16px;cursor:pointer;padding:0 4px'
+    close.onclick = () => setOpen(false)
+    head.append(title, clear, close)
+
+    const pre = document.createElement('pre')
+    pre.style.cssText = 'margin:0;padding:8px 10px;height:calc(38vh - 76px);overflow:auto;white-space:pre-wrap;word-break:break-word'
+    pre.textContent = ''
+
+    const row = document.createElement('div')
+    row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:6px 10px;border-top:1px solid rgba(128,128,128,.2)'
+    const prompt = document.createElement('span')
+    prompt.textContent = '>'
+    prompt.style.cssText = 'opacity:.6'
+    const field = document.createElement('input')
+    field.type = 'text'
+    field.placeholder = text.placeholder
+    field.spellcheck = false
+    field.style.cssText = 'flex:1;background:transparent;border:0;outline:0;color:inherit;font:inherit'
+    field.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.isComposing) {
+        const value = field.value
+        field.value = ''
+        if (value.trim() !== '') void run(value)
+      }
+    })
+    row.append(prompt, field)
+
+    box.append(head, pre, row)
+    document.body.append(box)
+    output = pre
+    input = field
+    return box
+  }
+
+  function buildToggle() {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = '>_'
+    button.title = text.toggle
+    button.setAttribute('aria-label', text.toggle)
+    button.style.cssText = [
+      'position:fixed', 'right:16px', 'bottom:84px', 'z-index:2147483000',
+      'width:36px', 'height:36px', 'border-radius:18px', 'border:1px solid rgba(128,128,128,.35)',
+      'background:#1a1d24', 'color:#d7dae0', 'cursor:pointer', 'font:12px ui-monospace,monospace',
+    ].join(';')
+    button.onclick = () => setOpen(!state.open)
+    document.body.append(button)
+    return button
+  }
+
+  function setOpen(next) {
+    state.open = next
+    if (!drawer) drawer = build()
+    drawer.style.display = next ? 'block' : 'none'
+    if (next) input?.focus()
+  }
+
+  const start = () => {
+    if (document.querySelector('[data-ocbot-terminal]')) return
+    toggle = buildToggle()
+    document.addEventListener('keydown', (event) => {
+      if (event.ctrlKey && !event.shiftKey && !event.altKey && (event.key === '`' || event.code === 'Backquote')) {
+        event.preventDefault()
+        setOpen(!state.open)
+      }
+    })
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true })
+  else start()
+} catch { /* the terminal drawer is optional */ }
+// Usage across every session, in the About page next to the update row. opencode exposes
+// totals, not an hourly ledger, so this is a summary rather than a chart.
+try {
+  const ZH = (navigator.language || '').toLowerCase().startsWith('zh')
+  const fmt = (value) => {
+    const n = Number(value) || 0
+    if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + 'M'
+    if (n >= 1_000) return (n / 1_000).toFixed(1) + 'K'
+    return String(n)
+  }
+  const labels = {
+    title: ZH ? '用量（全部会话）' : 'Usage (all sessions)',
+    sessions: ZH ? '会话' : 'sessions',
+    prompts: ZH ? '提问' : 'prompts',
+    steps: ZH ? '步骤' : 'steps',
+    tokens: ZH ? 'Token' : 'tokens',
+    cost: ZH ? '花费' : 'cost',
+    days: ZH ? '活跃天' : 'active days',
+    refresh: ZH ? '刷新' : 'Refresh',
+    failed: ZH ? '读取失败' : 'Could not read usage',
+  }
+
+  function buildRow() {
+    const wrap = document.createElement('div')
+    wrap.setAttribute('data-ocbot-usage', '')
+    wrap.style.cssText = 'margin:12px 0 8px;padding:12px 14px;border:1px solid rgba(128,128,128,.28);border-radius:10px;font-size:13px'
+    const head = document.createElement('div')
+    head.style.cssText = 'display:flex;align-items:center;gap:8px;margin-bottom:8px'
+    const title = document.createElement('span')
+    title.textContent = labels.title
+    title.style.cssText = 'flex:1;color:var(--ds-text-secondary,#8a8a8a)'
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'bt-soft bt-soft-sm'
+    button.textContent = labels.refresh
+    head.append(title, button)
+    const body = document.createElement('div')
+    body.style.cssText = 'line-height:1.7;opacity:.9'
+    body.textContent = '…'
+    wrap.append(head, body)
+    button.addEventListener('click', () => { void load(body, button) })
+    return { wrap, body, load: () => load(body, button) }
+  }
+
+  async function load(body, button) {
+    button.disabled = true
+    try {
+      const response = await fetch('/api/bot', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ endpoint: 'usage-summary', payload: {} }),
+      })
+      const answer = await response.json()
+      if (answer?.ok !== true) { body.textContent = labels.failed; return }
+      const value = answer.value ?? {}
+      const tokens = value.tokens ?? {}
+      const total = (tokens.input || 0) + (tokens.output || 0) + (tokens.reasoning || 0)
+      body.textContent = [
+        `${fmt(total)} ${labels.tokens}`,
+        `${(value.cost || 0).toFixed(3)} ${labels.cost}`,
+        `${value.sessions || 0} ${labels.sessions}`,
+        `${value.prompts || 0} ${labels.prompts}`,
+        `${value.steps || 0} ${labels.steps}`,
+        `${value.activeDays || 0} ${labels.days}`,
+      ].join(' · ')
+      body.title = [
+        'input ' + fmt(tokens.input),
+        'output ' + fmt(tokens.output),
+        'reasoning ' + fmt(tokens.reasoning),
+        'cache read ' + fmt(tokens.cacheRead),
+        'cache write ' + fmt(tokens.cacheWrite),
+      ].join('\n')
+    } catch {
+      body.textContent = labels.failed
+    } finally {
+      button.disabled = false
+    }
+  }
+
+  let row = null
+  function place() {
+    const page = document.querySelector('.bt-settings-page[data-page="about"]')
+    if (!page) { row?.wrap.remove(); row = null; return }
+    if (row && page.contains(row.wrap)) return
+    row = buildRow()
+    page.append(row.wrap)
+    void row.load()
+  }
+
+  const start = () => {
+    if (typeof MutationObserver !== 'function') return
+    new MutationObserver(place).observe(document.body, { childList: true, subtree: true })
+    place()
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true })
+  else start()
+} catch { /* usage row is optional */ }

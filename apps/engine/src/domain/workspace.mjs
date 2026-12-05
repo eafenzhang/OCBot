@@ -36,7 +36,7 @@ export function createWorkspace({ team, log }) {
     const bot = team.state.bots.find((entry) => (
       entry.sessionId === id || (Array.isArray(entry.parts) && entry.parts.includes(id))
     ))
-    return bot?.workspace || process.env.OCBOT_WORKSPACE || process.cwd()
+    return bot?.workspace || team.main()?.workspace || process.env.OCBOT_WORKSPACE || process.cwd()
   }
 
   // Resolve a relative path inside the root, or refuse it.
@@ -49,6 +49,8 @@ export function createWorkspace({ team, log }) {
   }
 
   return {
+    root: (sessionId) => rootFor(sessionId),
+
     async list({ sessionId, path = '', includeHidden = false } = {}) {
       const root = rootFor(sessionId)
       const target = inside(root, path)

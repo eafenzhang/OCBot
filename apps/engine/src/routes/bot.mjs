@@ -3,6 +3,7 @@
 // can still boot against an older engine.
 
 import { dirname, join } from 'node:path'
+import { exec } from 'node:child_process'
 import { homedir } from 'node:os'
 import { NOT_IMPLEMENTED, UNSUPPORTED, fail } from '../http/envelope.mjs'
 import { botView, buildState, effortList, modelRefOf } from '../domain/state.mjs'
@@ -28,7 +29,7 @@ export const MVP_ENDPOINTS = new Set([
   'create-bot', 'update-bot', 'delete-bot', 'create-room', 'room-chat',
   'stage-image', 'stage-file', 'file-text', 'folder-list', 'notices',
   'providers', 'provider-detail', 'provider-save', 'provider-key', 'provider-remove', 'update-check',
-  'workspace-list', 'workspace-read', 'workspace-watch', 'workspace-unwatch', 'workspace-open',
+  'workspace-list', 'workspace-read', 'workspace-watch', 'workspace-unwatch', 'workspace-open', 'terminal-run', 'usage-summary',
   'create-room', 'update-room', 'delete-room', 'room-chat', 'group-rows', 'group-search', 'room-progress', 'room-todo',
   'stop-room-work', 'stop-member-work',
 ])
@@ -349,6 +350,49 @@ export function createHandlers(ctx) {
     ['stop-room-work', async (body) => ({ stopped: rooms.stop(body.roomId ?? body.id) })],
 
     ['stop-member-work', async (body) => ({ stopped: rooms.stop(body.roomId ?? body.id, body.botId) })],
+    // Usage across every session opencode has, from its own stats endpoint: the numbers
+    // are counts, not a ledger, so they are shown as a summary instead of an hourly chart.
+    ['usage-summary', async () => {
+      const raw = await opencode.request('/experimental/session/stats').catch(() => undefined)
+      const data = raw?.data ?? raw
+      if (data === undefined || data === null) return fail('opencode did not return usage', 'bot/unavailable')
+      const tokens = data.tokens ?? {}
+      const cache = tokens.cache ?? {}
+      return {
+        range: data.range ?? null,
+        sessions: data.sessions ?? 0,
+        prompts: data.prompts ?? 0,
+        steps: data.steps ?? 0,
+        activeDays: data.activeDays ?? 0,
+        streak: data.streak ?? 0,
+        cost: typeof data.cost === 'number' ? data.cost : 0,
+        tokens: {
+          input: tokens.input ?? 0,
+          output: tokens.output ?? 0,
+          reasoning: tokens.reasoning ?? 0,
+          cacheRead: cache.read ?? 0,
+          cacheWrite: cache.write ?? 0,
+        },
+      }
+    }],
+
+    // The bottom drawer's command line: one command per line, run in the Bot's folder.
+    ['terminal-run', async (body) => {
+      const command = String(body.command ?? '').trim()
+      if (command === '') return { output: '', code: 0 }
+      const cwd = workspace.root(body.sessionId)
+      const result = await new Promise((resolve) => {
+        exec(command, { cwd, timeout: 60_000, maxBuffer: 2 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
+          resolve({
+            output: String(stdout ?? '') + String(stderr ?? ''),
+            code: typeof error?.code === 'number' ? error.code : 0,
+            ...(error?.killed ? { timeout: true } : {}),
+          })
+        })
+      })
+      return result
+    }],
+
     ['workspace-list', async (body) => workspace.list({
       sessionId: body.sessionId,
       path: typeof body.path === 'string' ? body.path : '',
