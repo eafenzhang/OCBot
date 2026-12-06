@@ -43,6 +43,13 @@ export function ocbotFeatures({ featuresPath }) {
         out = code.includes('inlineFeedback ? null :')
           ? code.replace('inlineFeedback ? null :', 'true ? null :')
           : null
+      } else if (file.endsWith('/ds-bot/src/client/details-drawer.js')) {
+        // The details panel offers a working-folder picker (no host support), a memory
+        // row (no store) and a schedule summary that polls an endpoint this engine does
+        // not serve. Drop the two that are unconditional here; memory hides itself via
+        // the roster flag.
+        out = dropLines(code, ['h(ScheduleSummary,'], file, missing)
+        out = dropCalls(out, ["h('div', { key: 'folder', className: 'bt-drawer-model' }"], file, missing)
       } else if (file.endsWith('/ds-bot/src/client/create-bot.js')) {
         // No agent presets, no local-agent routes and no avatar library on this host:
         // hide those controls instead of letting them answer "not implemented".

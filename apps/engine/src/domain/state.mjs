@@ -87,6 +87,8 @@ export function buildState(team, { model, models = [], approvals = [], questions
     mainBotId: main?.id ?? null,
     mainBotIds: main ? [main.id] : [],
     bots,
+    // No memory store on this host; the client hides its memory rows when this is false.
+    memory: false,
     rooms: team.state.rooms.map((room) => ({
       id: room.id,
       name: room.name,

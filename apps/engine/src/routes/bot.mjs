@@ -30,7 +30,7 @@ export const MVP_ENDPOINTS = new Set([
   'stage-image', 'stage-file', 'file-text', 'folder-list', 'notices',
   'providers', 'provider-detail', 'provider-save', 'provider-key', 'provider-remove', 'update-check',
   'settings-get', 'settings-set', 'autostart-get', 'autostart-set',
-  'workspace-list', 'workspace-read', 'workspace-watch', 'workspace-unwatch', 'workspace-open', 'terminal-run', 'usage-summary',
+  'workspace-list', 'workspace-read', 'workspace-watch', 'workspace-unwatch', 'workspace-open', 'terminal-run', 'usage-summary', 'session-diff',
   'terminal-open', 'terminal-list', 'terminal-read', 'terminal-input', 'terminal-resize', 'terminal-close', 'terminal-shells', 'usage-hourly', 'usage-sample',
   'create-room', 'update-room', 'delete-room', 'room-chat', 'group-rows', 'group-search', 'room-progress', 'room-todo',
   'stop-room-work', 'stop-member-work',
@@ -352,6 +352,27 @@ export function createHandlers(ctx) {
     ['stop-room-work', async (body) => ({ stopped: rooms.stop(body.roomId ?? body.id) })],
 
     ['stop-member-work', async (body) => ({ stopped: rooms.stop(body.roomId ?? body.id, body.botId) })],
+    // What the session changed in its workspace, straight from opencode's diff.
+    ['session-diff', async (body) => {
+      await team.ensure()
+      const sessionId = typeof body.sessionId === 'string' && body.sessionId !== ''
+        ? body.sessionId
+        : team.main()?.sessionId
+      if (sessionId === undefined) return { sessionId: null, files: [] }
+      const raw = await opencode.sessionDiff(sessionId).catch(() => undefined)
+      const list = Array.isArray(raw) ? raw : (raw?.data ?? [])
+      return {
+        sessionId,
+        files: list.map((entry) => ({
+          file: entry.file,
+          additions: entry.additions ?? 0,
+          deletions: entry.deletions ?? 0,
+          status: entry.status ?? 'modified',
+          patch: typeof entry.patch === 'string' ? entry.patch : '',
+        })),
+      }
+    }],
+
     // Usage across every session opencode has, from its own stats endpoint: the numbers
     // are counts, not a ledger, so they are shown as a summary instead of an hourly chart.
     ['usage-summary', async () => {

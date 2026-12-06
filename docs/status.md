@@ -23,6 +23,7 @@
 - 工作区：`workspace-list` `workspace-read` `workspace-watch`（路径逃逸被拒）
 - 群聊：创建/删除、`everyone` 模式、`admin` 模式 + `@点名`、实时追加、群记录持久化、
   群搜索（`Ctrl+Shift+F`）、群设置页（改名/公告/模式/成员/背景/删除）、群待办接口
+- 改动：右下角 `±` 打开，列出当前会话改动的文件与 diff（来自 opencode 的 session diff）
 - 终端：底部抽屉（`Ctrl+`` 或右下角 `>_`）。默认命令模式（一行一条，结果回显）；
   切「交互」得到真实的 cmd PTY（`Bun.Terminal`），可 `cd`、连续输入、Ctrl+C；
   前端是字符网格（光标定位、擦除、插删行、滚动区、备用屏）+ 16 色 SGR，vim 等全屏程序可用

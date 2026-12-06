@@ -956,3 +956,189 @@ try {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true })
   else start()
 } catch { /* autostart row is optional */ }
+// Session changes: opencode's diff for the Bot's current session, in a drawer beside the
+// terminal. Read-only, so a wrong guess about the session cannot damage anything.
+try {
+  const ZH = (navigator.language || '').toLowerCase().startsWith('zh')
+  const text = {
+    title: ZH ? '改动' : 'Changes',
+    refresh: ZH ? '刷新' : 'Refresh',
+    empty: ZH ? '这个会话还没有改动文件' : 'This session has no changed files',
+    loading: ZH ? '加载中…' : 'Loading…',
+    failed: ZH ? '读取失败' : 'Could not read the diff',
+  }
+
+  let panel = null
+  let list = null
+  let pre = null
+  let toggle = null
+  let files = []
+  let selected = 0
+
+  const fmt = (n) => (n > 999 ? (n / 1000).toFixed(1) + 'K' : String(n))
+
+  function renderList() {
+    if (!list) return
+    list.replaceChildren()
+    if (files.length === 0) {
+      const empty = document.createElement('div')
+      empty.textContent = text.empty
+      empty.style.cssText = 'padding:10px;opacity:.6'
+      list.append(empty)
+      if (pre) pre.textContent = ''
+      return
+    }
+    files.forEach((file, index) => {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.style.cssText = [
+        'display:flex', 'gap:8px', 'align-items:center', 'width:100%', 'text-align:left',
+        'background:transparent', 'border:0', 'border-bottom:1px solid rgba(128,128,128,.15)',
+        'color:inherit', 'padding:6px 10px', 'cursor:pointer', 'font:inherit',
+        index === selected ? 'background:rgba(128,128,128,.12)' : '',
+      ].join(';')
+      const name = document.createElement('span')
+      name.textContent = file.file
+      name.style.cssText = 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'
+      const add = document.createElement('span')
+      add.textContent = '+' + fmt(file.additions)
+      add.style.cssText = 'color:#3fb950;font-size:11px'
+      const del = document.createElement('span')
+      del.textContent = '-' + fmt(file.deletions)
+      del.style.cssText = 'color:#e05561;font-size:11px'
+      button.append(name, add, del)
+      button.addEventListener('click', () => { selected = index; renderList(); renderPatch() })
+      list.append(button)
+    })
+  }
+
+  function renderPatch() {
+    if (!pre) return
+    const file = files[selected]
+    if (!file || !file.patch) { pre.textContent = ''; return }
+    const fragment = document.createDocumentFragment()
+    let shown = 0
+    for (const line of file.patch.split('\n')) {
+      if (shown > 3000) { fragment.append(document.createTextNode('\n…\n')); break }
+      shown += 1
+      const span = document.createElement('span')
+      span.textContent = line + '\n'
+      if (line.startsWith('+') && !line.startsWith('+++')) span.style.color = '#3fb950'
+      else if (line.startsWith('-') && !line.startsWith('---')) span.style.color = '#e05561'
+      else if (line.startsWith('@@')) span.style.color = '#79b8ff'
+      else span.style.color = 'inherit'
+      fragment.append(span)
+    }
+    pre.replaceChildren(fragment)
+    pre.scrollTop = 0
+  }
+
+  // The chat on screen is the one whose messages carry a session attribute; the engine
+  // falls back to the main Bot when there is none.
+  function currentSession() {
+    const marks = document.querySelectorAll('[data-bt-message-session]')
+    const last = marks.length > 0 ? marks[marks.length - 1] : null
+    return last?.getAttribute('data-bt-message-session') ?? ''
+  }
+
+  async function load() {
+    if (!list) return
+    list.textContent = text.loading
+    try {
+      const response = await fetch('/api/bot', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ endpoint: 'session-diff', payload: { sessionId: currentSession() } }),
+      })
+      const body = await response.json()
+      files = body?.ok === true ? (body.value.files ?? []) : []
+      if (body?.ok !== true) {
+        list.textContent = text.failed
+        return
+      }
+      if (selected >= files.length) selected = 0
+      renderList()
+      renderPatch()
+    } catch {
+      list.textContent = text.failed
+    }
+  }
+
+  function build() {
+    const box = document.createElement('div')
+    box.setAttribute('data-ocbot-changes', '')
+    box.style.cssText = [
+      'position:fixed', 'left:0', 'right:0', 'bottom:0', 'height:38vh', 'display:none',
+      'background:#0f1115', 'color:#d7dae0', 'border-top:1px solid rgba(128,128,128,.3)',
+      'z-index:2147483000', 'font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace',
+      'box-shadow:0 -8px 24px rgba(0,0,0,.35)',
+    ].join(';')
+    const head = document.createElement('div')
+    head.style.cssText = 'display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:1px solid rgba(128,128,128,.2)'
+    const title = document.createElement('span')
+    title.textContent = text.title
+    title.style.cssText = 'flex:1;opacity:.8'
+    const refresh = document.createElement('button')
+    refresh.type = 'button'
+    refresh.textContent = text.refresh
+    refresh.style.cssText = 'background:transparent;border:1px solid rgba(128,128,128,.35);color:inherit;border-radius:6px;padding:2px 8px;cursor:pointer'
+    refresh.onclick = () => { void load() }
+    const close = document.createElement('button')
+    close.type = 'button'
+    close.textContent = '×'
+    close.style.cssText = 'background:transparent;border:0;color:inherit;font-size:16px;cursor:pointer;padding:0 4px'
+    close.onclick = () => setOpen(false)
+    head.append(title, refresh, close)
+
+    const body = document.createElement('div')
+    body.style.cssText = 'display:flex;height:calc(38vh - 34px)'
+    const filesPane = document.createElement('div')
+    filesPane.style.cssText = 'width:38%;overflow:auto;border-right:1px solid rgba(128,128,128,.15)'
+    const patch = document.createElement('pre')
+    patch.style.cssText = 'flex:1;margin:0;padding:8px 10px;overflow:auto;white-space:pre;font:inherit'
+    body.append(filesPane, patch)
+    box.append(head, body)
+    document.body.append(box)
+    list = filesPane
+    pre = patch
+    return box
+  }
+
+  function setOpen(next) {
+    if (next) {
+      // One drawer at a time.
+      const terminal = document.querySelector('[data-ocbot-terminal]')
+      if (terminal) terminal.style.display = 'none'
+    }
+    if (!panel) panel = build()
+    panel.style.display = next ? 'block' : 'none'
+    if (next) void load()
+  }
+
+  function buildToggle() {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = '±'
+    button.title = text.title
+    button.setAttribute('aria-label', text.title)
+    button.style.cssText = [
+      'position:fixed', 'right:16px', 'bottom:128px', 'z-index:2147483000',
+      'width:36px', 'height:36px', 'border-radius:18px', 'border:1px solid rgba(128,128,128,.35)',
+      'background:#1a1d24', 'color:#d7dae0', 'cursor:pointer', 'font:12px ui-monospace,monospace',
+    ].join(';')
+    button.onclick = () => {
+      const open = panel !== null && panel.style.display !== 'none'
+      setOpen(!open)
+    }
+    document.body.append(button)
+    return button
+  }
+
+  const start = () => {
+    if (document.querySelector('[data-ocbot-changes]')) return
+    toggle = buildToggle()
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true })
+  else start()
+} catch { /* changes drawer is optional */ }

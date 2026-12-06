@@ -73,6 +73,7 @@ export function createOpencodeClient({ url, auth }) {
       method: 'POST',
       body: { model: { providerID, id: modelID, ...(variant ? { variant } : {}) } },
     }),
+    sessionDiff: (id) => request(`/session/${encodeURIComponent(id)}/diff`),
     providers: () => request('/config/providers'),
     events: (signal) => fetch(`${base}/event`, {
       headers: { accept: 'text/event-stream', ...(auth ? { authorization: auth } : {}) },
