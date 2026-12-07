@@ -57,6 +57,13 @@ try {
 
   $state = Post 'state'
   Check 'state' ($state.ok -eq $true -and $state.value.bots.Count -ge 1) ($state | ConvertTo-Json -Compress -Depth 3)
+
+  # A cold opencode fills its provider catalog a moment after /healthz turns true.
+  $modelDeadline = (Get-Date).AddSeconds(25)
+  while (($state.value.models.Count -lt 1) -and ((Get-Date) -lt $modelDeadline)) {
+    Start-Sleep -Milliseconds 800
+    $state = Post 'state'
+  }
   Check 'models' ($state.value.models.Count -ge 1) 'the model catalog is empty'
 
   $chat = Post 'chat'

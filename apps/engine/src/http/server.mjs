@@ -64,6 +64,21 @@ export function startServer(config, { log }) {
       }
     },
   })
+  // A cold opencode registers providers a moment after it answers /app. The first
+  // `state` can therefore arrive before the catalog is ready; once it fills in, tell
+  // the windows to pull state again instead of leaving an empty model picker.
+  const warmCatalog = async () => {
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const models = await catalog.list().catch(() => [])
+      if (models.length > 0) {
+        feed.emit('live', { key: 'catalog-' + Date.now() })
+        return
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+    }
+    log('warn', 'model catalog stayed empty')
+  }
+
   const handlers = createHandlers({ team, opencode, catalog, approvals, forms, history, staged, workspace, rooms, update, terminals, usage, autostart, log, feed })
   const ctx = { config, log, feed, opencode, hub, catalog, team, approvals, forms, history, staged, workspace, rooms, update, terminals, usage, autostart, handlers }
 
@@ -71,6 +86,8 @@ export function startServer(config, { log }) {
   // (a visible window) keep it alive even when it is otherwise quiet.
   const activity = { last: Date.now(), sse: 0 }
   const authEnabled = config.token !== ''
+
+  void warmCatalog()
 
   const server = createServer((req, res) => {
     handle(req, res).catch((error) => {
