@@ -1,19 +1,19 @@
 # 待办与可接入清单
 
-> 2026-12-07 核查。依据：opencode 的 `/openapi.json`（163 条路由）与在运行的实例实测。
+> 2026-12-07 核查；同日完成第 1、2、3、5、6、7 项（标 ✅）。依据：opencode 的 `/openapi.json`（163 条路由）与在运行的实例实测。
 > 已完成的能力见 [status.md](status.md)。这里只列**还没做、且做得到**的。
 
 ## 一、已有数据源、只差界面/按钮（性价比最高）
 
 | # | 能力 | opencode 接口 | 实测 | 需要做的 | 估时 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | **撤销上一轮** | `session/{id}/revert`、`revert/stage`、`revert/commit` | 路由存在 | 引擎三个端点 + 输入框旁「撤销」按钮（带确认） | 0.5 天 |
-| 2 | **压缩上下文** | `session/{id}/compact` | 路由存在 | 一个按钮 + 结果提示；长会话救星 | 0.5 天 |
-| 3 | **分支会话** | `session/{id}/fork` | 路由存在 | 会话菜单里「从此轮开分支」，切到新会话 | 1 天 |
+| ✅ 1 | **撤销上一轮** | `session/{id}/revert`、`revert/stage`、`revert/commit` | 路由存在 | 引擎三个端点 + 输入框旁「撤销」按钮（带确认） | 0.5 天 |
+| ✅ 2 | **压缩上下文** | `session/{id}/compact` | 路由存在 | 一个按钮 + 结果提示；长会话救星 | 0.5 天 |
+| ✅ 3 | **分支会话** | `session/{id}/fork` | 路由存在 | 会话菜单里「从此轮开分支」，切到新会话 | 1 天 |
 | 4 | **斜杠命令** | `command`、`session/{id}/command` | 返回 `init` / `review` / `goal` 等 | 输入框 `/` 菜单，选中后调用 command | 1 天 |
-| 5 | **Agent 选择** | `agent`、`session/{id}/agent` | 返回 `build` 等，带描述 | 详情面板加 Agent 下拉，切换会话 agent | 0.5 天 |
-| 6 | **技能列表** | `skill` | 返回技能 id/名称/描述 | 设置 → 团队 或详情面板只读列表；可附加到 prompt | 1 天 |
-| 7 | **MCP 状态** | `mcp`、`mcp/resource` | 当前为空 | 设置页只读列表 + 连接状态 | 0.5 天 |
+| ✅ 5 | **Agent 选择** | `agent`、`session/{id}/agent` | 返回 `build` 等，带描述 | 详情面板加 Agent 下拉，切换会话 agent | 0.5 天 |
+| ✅ 6 | **技能列表** | `skill` | 返回技能 id/名称/描述 | 设置 → 团队 或详情面板只读列表；可附加到 prompt | 1 天 |
+| ✅ 7 | **MCP 状态** | `mcp`、`mcp/resource` | 当前为空 | 设置页只读列表 + 连接状态 | 0.5 天 |
 | 8 | **额度显示** | `experimental/usage/limits` | 返回 workspace/go 额度与 usageURL | 关于页用量块加一行「额度」 | 0.3 天 |
 | 9 | **分支与 worktree** | `vcs/status`、`vcs/branch`、`worktree` | status 可用（当前干净） | 改动抽屉头部显示分支；worktree 选择 | 1 天 |
 | 10 | **会话导入导出** | `experimental/session/{id}/export`、`import` | 路由存在 | Bot 菜单「导出会话」，设置里「导入」 | 1.5 天 |

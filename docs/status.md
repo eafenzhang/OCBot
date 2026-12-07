@@ -23,6 +23,9 @@
 - 工作区：`workspace-list` `workspace-read` `workspace-watch`（路径逃逸被拒）
 - 群聊：创建/删除、`everyone` 模式、`admin` 模式 + `@点名`、实时追加、群记录持久化、
   群搜索（`Ctrl+Shift+F`）、群设置页（改名/公告/模式/成员/背景/删除）、群待办接口
+- 撤销 / 压缩：右下角 `↺`（两次点击确认）与 `⤵`；撤销会刷新窗口以丢掉被删消息
+- 命令与 Agent：右下角 `⌘`，列出 opencode 的 Agent 与斜杠命令，可直接切换/运行
+- 额度 / 技能 / MCP：关于页一行显示额度百分比、技能数与 MCP 数
 - 改动：右下角 `±` 打开，列出当前会话改动的文件与 diff（来自 opencode 的 session diff）
 - 终端：底部抽屉（`Ctrl+`` 或右下角 `>_`）。默认命令模式（一行一条，结果回显）；
   切「交互」得到真实的 cmd PTY（`Bun.Terminal`），可 `cd`、连续输入、Ctrl+C；

@@ -30,7 +30,7 @@ export const MVP_ENDPOINTS = new Set([
   'stage-image', 'stage-file', 'file-text', 'folder-list', 'notices',
   'providers', 'provider-detail', 'provider-save', 'provider-key', 'provider-remove', 'update-check',
   'settings-get', 'settings-set', 'autostart-get', 'autostart-set',
-  'workspace-list', 'workspace-read', 'workspace-watch', 'workspace-unwatch', 'workspace-open', 'terminal-run', 'usage-summary', 'session-diff',
+  'workspace-list', 'workspace-read', 'workspace-watch', 'workspace-unwatch', 'workspace-open', 'terminal-run', 'usage-summary', 'usage-limits', 'skill-list', 'mcp-list', 'session-diff', 'session-revert', 'session-compact', 'command-list', 'command-run', 'agent-list', 'agent-set',
   'terminal-open', 'terminal-list', 'terminal-read', 'terminal-input', 'terminal-resize', 'terminal-close', 'terminal-shells', 'usage-hourly', 'usage-sample',
   'create-room', 'update-room', 'delete-room', 'room-chat', 'group-rows', 'group-search', 'room-progress', 'room-todo',
   'stop-room-work', 'stop-member-work',
@@ -352,6 +352,90 @@ export function createHandlers(ctx) {
     ['stop-room-work', async (body) => ({ stopped: rooms.stop(body.roomId ?? body.id) })],
 
     ['stop-member-work', async (body) => ({ stopped: rooms.stop(body.roomId ?? body.id, body.botId) })],
+    ['command-list', async () => {
+      const raw = await opencode.commands().catch(() => undefined)
+      const list = Array.isArray(raw) ? raw : (raw?.data ?? [])
+      return {
+        commands: list.map((entry) => ({
+          name: String(entry.name ?? ''),
+          description: String(entry.description ?? ''),
+          ...(entry.agent ? { agent: entry.agent } : {}),
+        })).filter((entry) => entry.name !== ''),
+      }
+    }],
+
+    ['command-run', async (body) => {
+      await team.ensure()
+      const sessionId = typeof body.sessionId === 'string' && body.sessionId !== ''
+        ? body.sessionId
+        : team.main()?.sessionId
+      if (sessionId === undefined) return fail('No session to run in', 'bot/not-found')
+      const name = String(body.name ?? '').trim()
+      if (name === '') return fail('Missing command name', 'bot/invalid')
+      const answer = await opencode.runCommand(sessionId, { name, text: String(body.text ?? '') })
+      return { ran: true, messageId: answer?.data?.id ?? null }
+    }],
+
+    ['agent-list', async () => {
+      const raw = await opencode.agents().catch(() => undefined)
+      const list = Array.isArray(raw) ? raw : (raw?.data ?? [])
+      return {
+        agents: list.map((entry) => ({
+          id: String(entry.id ?? ''),
+          name: String(entry.name ?? entry.id ?? ''),
+          description: String(entry.description ?? ''),
+          ...(entry.mode ? { mode: entry.mode } : {}),
+        })).filter((entry) => entry.id !== ''),
+      }
+    }],
+
+    ['agent-set', async (body) => {
+      await team.ensure()
+      const sessionId = typeof body.sessionId === 'string' && body.sessionId !== ''
+        ? body.sessionId
+        : team.main()?.sessionId
+      if (sessionId === undefined) return fail('No session to switch', 'bot/not-found')
+      const agent = String(body.agent ?? '').trim()
+      if (agent === '') return fail('Missing agent', 'bot/invalid')
+      await opencode.setAgent(sessionId, agent)
+      return { agent }
+    }],
+
+    // Undo the last user turn: stage a revert at its message and commit it. File changes
+    // are kept unless the caller asks for them (files: true).
+    ['session-revert', async (body) => {
+      await team.ensure()
+      const sessionId = typeof body.sessionId === 'string' && body.sessionId !== ''
+        ? body.sessionId
+        : team.main()?.sessionId
+      if (sessionId === undefined) return fail('No session to undo', 'bot/not-found')
+      const page = await opencode.listMessages(sessionId, '?limit=60&order=desc').catch(() => undefined)
+      const lastUser = (page?.data ?? []).find((message) => message.type === 'user')
+      if (lastUser === undefined) return fail('There is no turn to undo', 'bot/stale')
+      const stage = () => opencode.stageRevert(sessionId, { messageID: lastUser.id, files: body.files === true })
+      try {
+        await stage()
+      } catch (error) {
+        // A reply in flight blocks the boundary; stop it and try once more.
+        if (!String(error?.detail ?? '').includes('SessionBusy')) throw error
+        await opencode.interrupt(sessionId).catch(() => {})
+        await new Promise((resolve) => setTimeout(resolve, 1200))
+        await stage()
+      }
+      await opencode.commitRevert(sessionId)
+      return { reverted: true, messageId: lastUser.id }
+    }],
+
+    ['session-compact', async (body) => {
+      await team.ensure()
+      const sessionId = typeof body.sessionId === 'string' && body.sessionId !== ''
+        ? body.sessionId
+        : team.main()?.sessionId
+      if (sessionId === undefined) return fail('No session to compact', 'bot/not-found')
+      await opencode.compactSession(sessionId, {})
+      return { queued: true }
+    }],
+
     // What the session changed in its workspace, straight from opencode's diff.
     ['session-diff', async (body) => {
       await team.ensure()
@@ -371,6 +455,38 @@ export function createHandlers(ctx) {
           patch: typeof entry.patch === 'string' ? entry.patch : '',
         })),
       }
+    }],
+
+    ['usage-limits', async () => {
+      const raw = await opencode.request('/experimental/usage/limits').catch(() => undefined)
+      const data = raw?.data ?? raw
+      if (data === undefined || data === null) return fail('opencode did not return limits', 'bot/unavailable')
+      const go = data.go ?? {}
+      const window = (entry) => ({
+        percent: typeof entry?.percent === 'number' ? entry.percent : 0,
+        limited: entry?.limited === true,
+        ...(Number.isInteger(entry?.resetsAt) ? { resetsAt: entry.resetsAt } : {}),
+      })
+      return {
+        workspace: { name: data.workspace?.name ?? '', usageURL: data.workspace?.usageURL ?? '' },
+        go: {
+          rolling: window(go.rolling),
+          weekly: window(go.weekly),
+          monthly: window(go.monthly),
+        },
+      }
+    }],
+
+    ['skill-list', async () => {
+      const raw = await opencode.request('/skill').catch(() => undefined)
+      const list = Array.isArray(raw) ? raw : (raw?.data ?? [])
+      return { skills: list.map((entry) => ({ id: String(entry.id ?? ''), name: String(entry.name ?? entry.id ?? ''), description: String(entry.description ?? '') })).filter((entry) => entry.id !== '') }
+    }],
+
+    ['mcp-list', async () => {
+      const raw = await opencode.request('/mcp').catch(() => undefined)
+      const list = Array.isArray(raw) ? raw : (raw?.data ?? [])
+      return { servers: list.map((entry) => ({ id: String(entry.id ?? entry.name ?? ''), status: String(entry.status ?? entry.state ?? '') })) }
     }],
 
     // Usage across every session opencode has, from its own stats endpoint: the numbers

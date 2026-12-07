@@ -1142,3 +1142,371 @@ try {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true })
   else start()
 } catch { /* changes drawer is optional */ }
+// Revert and compact: two small controls beside the terminal and changes toggles.
+// Revert is two-step (arm, then confirm) instead of a modal confirm.
+try {
+  const ZH = (navigator.language || '').toLowerCase().startsWith('zh')
+  const labels = {
+    revert: ZH ? '撤销上一轮' : 'Undo last turn',
+    revertArm: ZH ? '再点一次确认撤销' : 'Click again to undo',
+    reverted: ZH ? '已撤销上一轮' : 'Last turn undone',
+    compact: ZH ? '压缩上下文' : 'Compact context',
+    compacted: ZH ? '已排队压缩' : 'Compaction queued',
+    failed: ZH ? '操作失败' : 'Failed',
+    busy: ZH ? '会话正忙' : 'Session is busy',
+  }
+
+  let toast = null
+  let toastTimer = null
+  const show = (message) => {
+    if (!toast) {
+      toast = document.createElement('div')
+      toast.setAttribute('data-ocbot-toast', '')
+      toast.style.cssText = 'position:fixed;right:64px;bottom:180px;z-index:2147483001;background:#1a1d24;color:#d7dae0;border:1px solid rgba(128,128,128,.35);border-radius:8px;padding:6px 10px;font:12px/1.4 -apple-system,system-ui,sans-serif;opacity:0;transition:opacity .15s'
+      document.body.append(toast)
+    }
+    toast.textContent = message
+    toast.style.opacity = '1'
+    if (toastTimer) clearTimeout(toastTimer)
+    toastTimer = setTimeout(() => { if (toast) toast.style.opacity = '0' }, 2600)
+  }
+
+  const currentSession = () => {
+    const marks = document.querySelectorAll('[data-bt-message-session]')
+    const last = marks.length > 0 ? marks[marks.length - 1] : null
+    return last?.getAttribute('data-bt-message-session') ?? ''
+  }
+
+  const call = async (endpoint, payload) => {
+    const response = await fetch('/api/bot', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ endpoint, payload }),
+    })
+    return response.json()
+  }
+
+  const button = (glyph, label, bottom) => {
+    const el = document.createElement('button')
+    el.type = 'button'
+    el.textContent = glyph
+    el.title = label
+    el.setAttribute('aria-label', label)
+    el.style.cssText = [
+      'position:fixed', 'right:16px', 'bottom:' + bottom + 'px', 'z-index:2147483000',
+      'width:36px', 'height:36px', 'border-radius:18px', 'border:1px solid rgba(128,128,128,.35)',
+      'background:#1a1d24', 'color:#d7dae0', 'cursor:pointer', 'font:15px ui-monospace,monospace',
+    ].join(';')
+    document.body.append(el)
+    return el
+  }
+
+  const start = () => {
+    if (document.querySelector('[data-ocbot-revert]')) return
+    const revert = button('↺', labels.revert, 172)
+    revert.setAttribute('data-ocbot-revert', '')
+    const compact = button('⤵', labels.compact, 216)
+    compact.setAttribute('data-ocbot-compact', '')
+
+    let armed = false
+    let timer = null
+    const disarm = () => {
+      armed = false
+      revert.textContent = '↺'
+      revert.title = labels.revert
+      if (timer) clearTimeout(timer)
+    }
+    revert.addEventListener('click', async () => {
+      if (!armed) {
+        armed = true
+        revert.textContent = '!'
+        revert.title = labels.revertArm
+        timer = setTimeout(disarm, 4000)
+        return
+      }
+      disarm()
+      try {
+        const answer = await call('session-revert', { sessionId: currentSession() })
+        if (answer?.ok === true) {
+          show(labels.reverted)
+          // The follow stream appends events; it has no way to drop the messages a revert
+          // removed. Reload so the transcript matches the session again.
+          setTimeout(() => location.reload(), 800)
+        } else {
+          show((answer?.error?.message ?? '').includes('busy') ? labels.busy : labels.failed)
+        }
+      } catch { show(labels.failed) }
+    })
+
+    compact.addEventListener('click', async () => {
+      try {
+        const answer = await call('session-compact', { sessionId: currentSession() })
+        show(answer?.ok === true ? labels.compacted : labels.failed)
+      } catch { show(labels.failed) }
+    })
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true })
+  else start()
+} catch { /* controls are optional */ }
+// Commands and agents from opencode, in one small panel: the list is real data, and
+// picking an agent only changes the session's agent.
+try {
+  const ZH = (navigator.language || '').toLowerCase().startsWith('zh')
+  const text = {
+    title: ZH ? '命令与 Agent' : 'Commands & agents',
+    agents: ZH ? 'Agent' : 'Agent',
+    commands: ZH ? '命令' : 'Commands',
+    run: ZH ? '运行' : 'Run',
+    agentSet: ZH ? '已切换 Agent' : 'Agent switched',
+    ran: ZH ? '已运行命令' : 'Command started',
+    failed: ZH ? '操作失败' : 'Failed',
+    loading: ZH ? '加载中…' : 'Loading…',
+    args: ZH ? '参数（可选）' : 'Arguments (optional)',
+  }
+
+  let panel = null
+  let agentsBox = null
+  let commandsBox = null
+  let argsInput = null
+  let status = null
+  let selected = null
+
+  const currentSession = () => {
+    const marks = document.querySelectorAll('[data-bt-message-session]')
+    const last = marks.length > 0 ? marks[marks.length - 1] : null
+    return last?.getAttribute('data-bt-message-session') ?? ''
+  }
+
+  const call = async (endpoint, payload) => {
+    const response = await fetch('/api/bot', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ endpoint, payload }),
+    })
+    return response.json()
+  }
+
+  const row = (label, hint, onClick) => {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.style.cssText = 'display:block;width:100%;text-align:left;background:transparent;border:0;border-bottom:1px solid rgba(128,128,128,.15);color:inherit;padding:6px 10px;cursor:pointer;font:inherit'
+    const name = document.createElement('div')
+    name.textContent = label
+    button.append(name)
+    if (hint) {
+      const small = document.createElement('div')
+      small.textContent = hint
+      small.style.cssText = 'font-size:11px;opacity:.55;margin-top:2px'
+      button.append(small)
+    }
+    button.addEventListener('click', onClick)
+    return button
+  }
+
+  function renderAgents(agents) {
+    agentsBox.replaceChildren()
+    if (agents.length === 0) { agentsBox.textContent = '—'; return }
+    for (const agent of agents) {
+      agentsBox.append(row(agent.name, agent.description, async () => {
+        const answer = await call('agent-set', { sessionId: currentSession(), agent: agent.id })
+        status.textContent = answer?.ok === true ? text.agentSet + ' · ' + agent.name : text.failed
+      }))
+    }
+  }
+
+  function renderCommands(commands) {
+    commandsBox.replaceChildren()
+    if (commands.length === 0) { commandsBox.textContent = '—'; return }
+    for (const command of commands) {
+      const button = row(command.name, command.description, () => {
+        selected = command.name
+        for (const el of commandsBox.querySelectorAll('button')) el.style.background = 'transparent'
+        button.style.background = 'rgba(128,128,128,.16)'
+        status.textContent = '/' + command.name
+      })
+      commandsBox.append(button)
+    }
+  }
+
+  async function load() {
+    status.textContent = text.loading
+    try {
+      const [agents, commands] = await Promise.all([call('agent-list', {}), call('command-list', {})])
+      renderAgents(agents?.ok === true ? (agents.value.agents ?? []) : [])
+      renderCommands(commands?.ok === true ? (commands.value.commands ?? []) : [])
+      status.textContent = ''
+    } catch {
+      status.textContent = text.failed
+    }
+  }
+
+  function build() {
+    const box = document.createElement('div')
+    box.setAttribute('data-ocbot-commands', '')
+    box.style.cssText = [
+      'position:fixed', 'left:0', 'right:0', 'bottom:0', 'height:38vh', 'display:none',
+      'background:#0f1115', 'color:#d7dae0', 'border-top:1px solid rgba(128,128,128,.3)',
+      'z-index:2147483000', 'font:12px/1.5 -apple-system,system-ui,sans-serif',
+      'box-shadow:0 -8px 24px rgba(0,0,0,.35)',
+    ].join(';')
+
+    const head = document.createElement('div')
+    head.style.cssText = 'display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:1px solid rgba(128,128,128,.2)'
+    const title = document.createElement('span')
+    title.textContent = text.title
+    title.style.cssText = 'flex:1;opacity:.8'
+    status = document.createElement('span')
+    status.style.cssText = 'font-size:11px;opacity:.6;max-width:50%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'
+    const close = document.createElement('button')
+    close.type = 'button'
+    close.textContent = '×'
+    close.style.cssText = 'background:transparent;border:0;color:inherit;font-size:16px;cursor:pointer;padding:0 4px'
+    close.onclick = () => { box.style.display = 'none' }
+    head.append(title, status, close)
+
+    const body = document.createElement('div')
+    body.style.cssText = 'display:flex;height:calc(38vh - 70px)'
+    const left = document.createElement('div')
+    left.style.cssText = 'width:40%;overflow:auto;border-right:1px solid rgba(128,128,128,.15)'
+    const leftTitle = document.createElement('div')
+    leftTitle.textContent = text.agents
+    leftTitle.style.cssText = 'padding:6px 10px;opacity:.6'
+    agentsBox = document.createElement('div')
+    left.append(leftTitle, agentsBox)
+
+    const right = document.createElement('div')
+    right.style.cssText = 'flex:1;display:flex;flex-direction:column;overflow:hidden'
+    const rightTitle = document.createElement('div')
+    rightTitle.textContent = text.commands
+    rightTitle.style.cssText = 'padding:6px 10px;opacity:.6'
+    commandsBox = document.createElement('div')
+    commandsBox.style.cssText = 'flex:1;overflow:auto'
+    const runner = document.createElement('div')
+    runner.style.cssText = 'display:flex;gap:8px;padding:6px 10px;border-top:1px solid rgba(128,128,128,.2)'
+    argsInput = document.createElement('input')
+    argsInput.type = 'text'
+    argsInput.placeholder = text.args
+    argsInput.style.cssText = 'flex:1;background:transparent;border:1px solid rgba(128,128,128,.3);border-radius:6px;padding:4px 8px;color:inherit;font:inherit'
+    const runButton = document.createElement('button')
+    runButton.type = 'button'
+    runButton.textContent = text.run
+    runButton.style.cssText = 'background:transparent;border:1px solid rgba(128,128,128,.35);color:inherit;border-radius:6px;padding:4px 10px;cursor:pointer'
+    runButton.onclick = async () => {
+      if (selected === null) { status.textContent = text.failed; return }
+      const answer = await call('command-run', { sessionId: currentSession(), name: selected, text: argsInput.value })
+      status.textContent = answer?.ok === true ? text.ran + ' · /' + selected : text.failed
+      argsInput.value = ''
+    }
+    runner.append(argsInput, runButton)
+    right.append(rightTitle, commandsBox, runner)
+    body.append(left, right)
+
+    box.append(head, body)
+    document.body.append(box)
+    return box
+  }
+
+  function setOpen(next) {
+    if (next) {
+      for (const other of document.querySelectorAll('[data-ocbot-terminal],[data-ocbot-changes]')) other.style.display = 'none'
+    }
+    if (!panel) panel = build()
+    panel.style.display = next ? 'block' : 'none'
+    if (next) void load()
+  }
+
+  const start = () => {
+    if (document.querySelector('[data-ocbot-commands]')) return
+    const toggle = document.createElement('button')
+    toggle.type = 'button'
+    toggle.textContent = '⌘'
+    toggle.title = text.title
+    toggle.setAttribute('aria-label', text.title)
+    toggle.style.cssText = [
+      'position:fixed', 'right:16px', 'bottom:260px', 'z-index:2147483000',
+      'width:36px', 'height:36px', 'border-radius:18px', 'border:1px solid rgba(128,128,128,.35)',
+      'background:#1a1d24', 'color:#d7dae0', 'cursor:pointer', 'font:13px ui-monospace,monospace',
+    ].join(';')
+    toggle.onclick = () => {
+      const open = panel !== null && panel.style.display !== 'none'
+      setOpen(!open)
+    }
+    document.body.append(toggle)
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true })
+  else start()
+} catch { /* command panel is optional */ }
+// Quota, skills and MCP status, as one line on the About page. All read-only.
+try {
+  const ZH = (navigator.language || '').toLowerCase().startsWith('zh')
+  const text = {
+    quota: ZH ? '额度' : 'Quota',
+    month: ZH ? '月' : 'month',
+    week: ZH ? '周' : 'week',
+    rolling: ZH ? '滚动' : 'rolling',
+    skills: ZH ? '技能' : 'skills',
+    mcp: 'MCP',
+    failed: ZH ? '读取失败' : 'unavailable',
+  }
+
+  let line = null
+  let loaded = false
+
+  async function call(endpoint, payload = {}) {
+    const response = await fetch('/api/bot', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ endpoint, payload }),
+    })
+    return response.json()
+  }
+
+  async function load() {
+    if (!line || loaded) return
+    loaded = true
+    try {
+      const [limits, skills, mcp] = await Promise.all([
+        call('usage-limits'),
+        call('skill-list'),
+        call('mcp-list'),
+      ])
+      const go = limits?.ok === true ? limits.value.go : null
+      const skillCount = skills?.ok === true ? (skills.value.skills ?? []).length : 0
+      const mcpCount = mcp?.ok === true ? (mcp.value.servers ?? []).length : 0
+      const parts = []
+      if (go) {
+        const pct = (entry) => (entry ? entry.percent + '%' : '—')
+        parts.push(text.quota + ' ' + text.month + ' ' + pct(go.monthly) + ' · ' + text.week + ' ' + pct(go.weekly) + ' · ' + text.rolling + ' ' + pct(go.rolling))
+      }
+      parts.push(text.skills + ' ' + skillCount, text.mcp + ' ' + mcpCount)
+      line.textContent = parts.join(' · ')
+      const hot = go && [go.monthly, go.weekly, go.rolling].some((entry) => entry && (entry.limited || entry.percent >= 90))
+      line.style.color = hot ? '#e05561' : 'inherit'
+    } catch {
+      line.textContent = text.failed
+    }
+  }
+
+  function place() {
+    const page = document.querySelector('.bt-settings-page[data-page="about"]')
+    if (!page) { line?.remove(); line = null; loaded = false; return }
+    if (line && page.contains(line)) return
+    line = document.createElement('div')
+    line.setAttribute('data-ocbot-extras', '')
+    line.style.cssText = 'margin:0 0 8px;padding:0 14px;font-size:12px;opacity:.75'
+    page.append(line)
+    loaded = false
+    void load()
+  }
+
+  const start = () => {
+    if (typeof MutationObserver !== 'function') return
+    new MutationObserver(place).observe(document.body, { childList: true, subtree: true })
+    place()
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true })
+  else start()
+} catch { /* extras are optional */ }

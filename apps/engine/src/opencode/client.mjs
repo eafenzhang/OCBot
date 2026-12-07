@@ -74,6 +74,13 @@ export function createOpencodeClient({ url, auth }) {
       body: { model: { providerID, id: modelID, ...(variant ? { variant } : {}) } },
     }),
     sessionDiff: (id) => request(`/session/${encodeURIComponent(id)}/diff`),
+    commands: () => request('/command'),
+    runCommand: (id, body) => request(`/session/${encodeURIComponent(id)}/command`, { method: 'POST', body }),
+    agents: () => request('/agent'),
+    setAgent: (id, agent) => request(`/session/${encodeURIComponent(id)}/agent`, { method: 'POST', body: { agent } }),
+    stageRevert: (id, body) => request(`/session/${encodeURIComponent(id)}/revert/stage`, { method: 'POST', body }),
+    commitRevert: (id) => request(`/session/${encodeURIComponent(id)}/revert/commit`, { method: 'POST' }),
+    compactSession: (id, body) => request(`/session/${encodeURIComponent(id)}/compact`, { method: 'POST', body }),
     providers: () => request('/config/providers'),
     events: (signal) => fetch(`${base}/event`, {
       headers: { accept: 'text/event-stream', ...(auth ? { authorization: auth } : {}) },
