@@ -67,10 +67,10 @@ module.exports = plugin.defineApp((ctx) => {
 
     ensure();
 
-    // The standalone window is opened by the app half itself: it is always loaded and it
-    // already owns the engine. A short delay lets the engine bind before the page loads.
-    // Set "autoWindow": false to keep the window manual.
-    if (options.autoWindow !== false) {
+    // The standalone window can be opened by the app half on request; the default is to
+    // stay quiet. Set "autoWindow": true in the plugin options to bring it back.
+    // Opt-in: starting the host should not pop a window in the user's face.
+    if (options.autoWindow === true) {
         const url = options.token
             ? "http://127.0.0.1:" + port + "/?token=" + encodeURIComponent(String(options.token))
             : "http://127.0.0.1:" + port + "/";

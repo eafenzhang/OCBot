@@ -216,6 +216,10 @@ fn open_window() {
 }
 
 fn main() {
+    // `--no-window` starts the engine and exits without opening Edge: handy for
+    // autostart or when another surface already shows the UI.
+    let headless = std::env::args().any(|arg| arg == "--no-window");
+
     if std::env::args().any(|arg| arg == "--version" || arg == "-V") {
         // The windowless subsystem has no console to print to; the log is the record.
         log_line(&format!("version {VERSION}"));
@@ -231,8 +235,8 @@ fn main() {
     log_line(&format!("version {VERSION}"));
 
     if port_open() {
-        log_line("engine already running; opening window");
-        open_window();
+        log_line(if headless { "engine already running" } else { "engine already running; opening window" });
+        if !headless { open_window(); }
         // The window is up; the check runs before the launcher exits so a fresh download
         // does not die with this process.
         check_update(data_dir);
@@ -272,7 +276,7 @@ fn main() {
         return;
     }
 
-    log_line("engine ready; opening window");
-    open_window();
+    log_line(if headless { "engine ready; window skipped" } else { "engine ready; opening window" });
+    if !headless { open_window(); }
     check_update(data_dir);
 }
