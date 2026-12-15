@@ -49,3 +49,30 @@
 3. **额度 + 技能 + MCP**（1.5 天，把设置页补成完整的「关于这台机器」）
 4. **分支会话 + 导入导出**（2.5 天）
 5. 托盘 + 单实例 + 更新渠道（2–3 天，交付体验）
+
+
+## 五、2026-12-15 升级 0.4.12 后的核查补充
+
+完整清单见 [gaps.md](gaps.md)。这次除原有条目外，核查还发现两类：
+
+**保留界面里已有入口但后端没接（先补）**
+
+- `set-prefs`：外观/通用偏好保存（当前修改主题会报错）
+- `dsBotApp.dataLocation`：设置→通用页崩溃；连带 `folders` `team-workspace` `presets` `engine-settings-*`
+- `background-add` `background-picture` `set-chat-background`：窗口/聊天背景图片
+- `run-stats`、`markdown-image`、`file-download`、`thinking`：详情状态行、Markdown 图、文件下载、思考时长
+- `duplicate-bot`、`set-main`：Bot 右键「复制一份」
+- `schedules` / `schedule-*`：输入框「+ → 定时任务」入口（可映射 opencode `/experimental/automation`）
+- `speech-*`：听写/语音对话按钮（可映射 generate/speech、transcription，或先隐藏）
+- `provider-test` / `provider-add` / `provider-models`：Provider 详情「测试」和自定义服务商
+- 「经典 Agent 模式」菜单项：会切到 DSH Agent 并报 `add-agent` 未实现；先隐藏或做 classic adapter
+- 0.4.12 新增：`session-fork`、`folder-mkdir`、`stop-subagent`
+
+**opencode 有接口、还没入口**
+
+- 会话分支 `POST /session/{id}/fork`（与 backlog #3 合并）
+- 会话导出/导入 `/experimental/session/{id}/export`、`/import`（#10）
+- VCS / worktree（#9）
+- 权限规则 `/permission/saved`、会话收件箱 `/session/{id}/inbox`、技能激活、MCP 管理、文件搜索/写入
+- 定时任务/后台任务 `/experimental/automation`、`/experimental/job`
+- 自定义 Provider / 凭证 / 集成；默认模型；联网搜索；图片/视频/语音生成
