@@ -8,7 +8,7 @@
 const plugin = require("@opencode/plugin");
 const ui = require("@opencode/ui");
 
-const DEFAULT_PORT = 47831;
+const DEFAULT_PORT = 17831;
 const PANEL = "main";
 
 module.exports = plugin.defineWindow((ctx) => {

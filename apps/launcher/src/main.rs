@@ -13,13 +13,13 @@
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-use std::net::{SocketAddr, TcpStream};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-// 47832: the Rune plugin keeps 47831, so both distributions can run side by side.
-const PORT: u16 = 47832;
+// 17832: the Rune plugin keeps 17831, so both distributions can run side by side.
+const PORT: u16 = 17832;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const READY_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -138,15 +138,15 @@ fn timestamp() -> u64 {
         .unwrap_or(0)
 }
 
-fn port_open() -> bool {
-    let addr = SocketAddr::from(([127, 0, 0, 1], PORT));
+fn port_open(port: u16) -> bool {
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
     TcpStream::connect_timeout(&addr, Duration::from_millis(250)).is_ok()
 }
 
-fn wait_for_port(timeout: Duration) -> bool {
+fn wait_for_port(port: u16, timeout: Duration) -> bool {
     let start = Instant::now();
     while start.elapsed() < timeout {
-        if port_open() {
+        if port_open(port) {
             return true;
         }
         std::thread::sleep(Duration::from_millis(200));
@@ -154,11 +154,33 @@ fn wait_for_port(timeout: Duration) -> bool {
     false
 }
 
-fn start_engine(engine: &PathBuf, data_dir: &PathBuf, ui_dir: &PathBuf) -> std::io::Result<()> {
+// Some Windows setups reserve wide port blocks for WSL/Hyper-V, which can cover the
+// preferred port. If the OS refuses to bind it, let the OS pick a free one instead.
+fn pick_port() -> u16 {
+    if TcpListener::bind((Ipv4Addr::LOCALHOST, PORT)).is_ok() {
+        return PORT;
+    }
+    match TcpListener::bind((Ipv4Addr::LOCALHOST, 0)) {
+        Ok(listener) => listener.local_addr().map(|addr| addr.port()).unwrap_or(PORT),
+        Err(_) => PORT,
+    }
+}
+
+fn save_port(data_dir: &PathBuf, port: u16) {
+    let _ = std::fs::write(data_dir.join("port.txt"), port.to_string());
+}
+
+fn previous_port(data_dir: &PathBuf) -> Option<u16> {
+    std::fs::read_to_string(data_dir.join("port.txt"))
+        .ok()
+        .and_then(|text| text.trim().parse::<u16>().ok())
+}
+
+fn start_engine(engine: &PathBuf, data_dir: &PathBuf, ui_dir: &PathBuf, port: u16) -> std::io::Result<()> {
     let mut command = Command::new(engine);
     command
         .env("OCBOT_HOST", "127.0.0.1")
-        .env("OCBOT_PORT", PORT.to_string())
+        .env("OCBOT_PORT", port.to_string())
         .env("OCBOT_DATA_DIR", data_dir)
         .env("OCBOT_UI_DIR", ui_dir)
         .env("OCBOT_IDLE_EXIT_SECONDS", "900")
@@ -200,8 +222,8 @@ fn find_edge() -> Option<PathBuf> {
     None
 }
 
-fn open_window() {
-    let url = format!("http://127.0.0.1:{PORT}/");
+fn open_window(port: u16) {
+    let url = format!("http://127.0.0.1:{port}/");
     // Spawn the browser directly: routing "start" through cmd mangles its empty-title
     // quotes. Edge lives at a known App Paths location on every Windows install.
     let program = find_edge().unwrap_or_else(|| PathBuf::from("msedge.exe"));
@@ -234,9 +256,14 @@ fn main() {
     let _ = std::fs::create_dir_all(&data_dir);
     log_line(&format!("version {VERSION}"));
 
-    if port_open() {
+    // Reuse an engine recorded by the previous run, or the preferred port.
+    let reused = previous_port(&data_dir).filter(|port| port_open(*port)).or_else(|| {
+        if port_open(PORT) { Some(PORT) } else { None }
+    });
+
+    if let Some(port) = reused {
         log_line(if headless { "engine already running" } else { "engine already running; opening window" });
-        if !headless { open_window(); }
+        if !headless { open_window(port); }
         // The window is up; the check runs before the launcher exits so a fresh download
         // does not die with this process.
         check_update(data_dir);
@@ -265,18 +292,20 @@ fn main() {
         return;
     }
 
-    log_line(&format!("starting {} with ui {}", engine.display(), ui_dir.display()));
-    if let Err(error) = start_engine(&engine, &data_dir, &ui_dir) {
+    let port = pick_port();
+    save_port(&data_dir, port);
+    log_line(&format!("starting {} with ui {} on port {port}", engine.display(), ui_dir.display()));
+    if let Err(error) = start_engine(&engine, &data_dir, &ui_dir, port) {
         log_line(&format!("engine spawn failed: {error}"));
         return;
     }
 
-    if !wait_for_port(READY_TIMEOUT) {
+    if !wait_for_port(port, READY_TIMEOUT) {
         log_line("engine did not open its port in time");
         return;
     }
 
     log_line(if headless { "engine ready; window skipped" } else { "engine ready; opening window" });
-    if !headless { open_window(); }
+    if !headless { open_window(port); }
     check_update(data_dir);
 }

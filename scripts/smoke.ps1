@@ -6,7 +6,7 @@
 
 param(
   [string]$Payload = (Join-Path (Split-Path -Parent $PSScriptRoot) 'dist\OCBot'),
-  [int]$Port = 47833,
+  [int]$Port = 17833,
   [int]$TimeoutSeconds = 30
 )
 

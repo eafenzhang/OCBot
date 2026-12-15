@@ -151,7 +151,7 @@ S1 实测：设置只剩 概览 / 通用 / 外观 / 模型 / 团队 / 插件 / �
 Get-ChildItem ui\dist\assets -Filter '*secret*','*connector*','*im-page*' -ErrorAction SilentlyContinue
 
 # 点击检查：设置里只剩 Overview / General / Appearance / Models / Bots / Plugins / Usage / About
-# 命令：curl -s -X POST :47832/api/bot -d '{"endpoint":"secret-set"}' → bot/unsupported
+# 命令：curl -s -X POST :17832/api/bot -d '{"endpoint":"secret-set"}' → bot/unsupported
 ```
 
 ## 3. 分阶段计划

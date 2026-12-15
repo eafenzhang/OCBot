@@ -21,7 +21,7 @@ Rune（Psychoscript JS）插件形态的 OC Bot。它不写 Rust，直接装进 
     "ocbot": {
       "enginePath": "C:/Program Files/OCBot/ocbot-engine.exe",
       "uiDir": "C:/Program Files/OCBot/resources/ui",
-      "port": 47831,
+      "port": 17831,
       "token": "change-me",
       "opencodeUrl": "http://127.0.0.1:4096",
       "opencodeAuth": "Bearer ..."

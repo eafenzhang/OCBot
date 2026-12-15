@@ -73,3 +73,12 @@ UI 上它们对应的页面应当**隐藏或置灰**，而不是点了报错。
 
 引擎日志会记一行 `unimplemented endpoint`。所以判断「哪个按钮没接」最直接的办法是点一下、
 看 `%TEMP%\ocbot-engine.log`。
+
+<!-- contract-counts -->
+
+| 项 | 数量 |
+| --- | --- |
+| DS Bot 契约端点 | 201 |
+| 已对接 | 36 |
+| 已删除（返回 `bot/unsupported`） | 63 |
+| 未对接（返回 `bot/not-implemented`） | 102 |

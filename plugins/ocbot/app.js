@@ -14,7 +14,7 @@
 
 const plugin = require("@opencode/plugin");
 
-const DEFAULT_PORT = 47831;
+const DEFAULT_PORT = 17831;
 const DEFAULT_ENGINE = "ocbot-engine";
 
 module.exports = plugin.defineApp((ctx) => {

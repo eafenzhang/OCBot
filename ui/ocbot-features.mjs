@@ -39,10 +39,19 @@ export function ocbotFeatures({ featuresPath }) {
         out = filterList(code, 'export const SEARCH_ENTRIES = [', removedPages, file, missing,
           'entry', '.filter((entry) => !__ocbotRemovedPages.has(entry.page))')
       } else if (file.endsWith('/ds-bot/src/client/about.js')) {
-        // The About page links to the feedback page, which no longer exists.
+        // The About page links to the feedback page, which no longer exists, and imports
+        // one date helper from it; inlining the helper keeps feedback.js out of dist.
         out = code.includes('inlineFeedback ? null :')
           ? code.replace('inlineFeedback ? null :', 'true ? null :')
           : null
+        const source = out ?? code
+        const withHelper = source
+          .replace(/import \{ whenText \} from '\.\/feedback\.js'\n?/, '')
+          .replace(
+            /^(?:import[^\n]*\n)+/,
+            (imports) => imports + "const whenText = (time) => { const d = new Date(time); const today = new Date().toDateString() === d.toDateString(); const clock = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }); return today ? clock : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' ' + clock }\n",
+          )
+        if (withHelper !== source) out = withHelper
       } else if (file.endsWith('/ds-bot/src/client/details-drawer.js')) {
         // The details panel offers a working-folder picker (no host support), a memory
         // row (no store) and a schedule summary that polls an endpoint this engine does

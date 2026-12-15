@@ -4,8 +4,8 @@ OC Bot 有两条分发线，共用同一套引擎与 UI：
 
 | 形态 | 入口 | 端口 | 数据目录 |
 | --- | --- | --- | --- |
-| 程序 | `OCBot.exe` → `ocbot-engine.exe` → Edge app 窗口 | 47832 | `%APPDATA%\OCBot` |
-| Rune 插件 | `plugins/ocbot` → `ocbot-engine` | 47831 | `%APPDATA%\rune-opencode\plugin-data\ocbot` |
+| 程序 | `OCBot.exe` → `ocbot-engine.exe` → Edge app 窗口 | 17832 | `%APPDATA%\OCBot` |
+| Rune 插件 | `plugins/ocbot` → `ocbot-engine` | 17831 | `%APPDATA%\rune-opencode\plugin-data\ocbot` |
 
 两者端口与数据分开，可以同时运行。
 
@@ -73,7 +73,7 @@ $iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
 & $iscc /DSlim=1 packaging\ocbot.iss    # 精简版
 ```
 
-卸载时会按端口 47832 找到并结束引擎，插件形态的 47831 不受影响。
+卸载时会按端口 17832 找到并结束引擎，插件形态的 17831 不受影响。
 
 ## 冒烟检查
 
@@ -84,17 +84,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\smoke.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\smoke.ps1 -Payload dist\OCBot-slim
 ```
 
-它在 47833 端口用临时数据目录启动引擎，检查 `/healthz`、`state`、`chat`、一个已删除端点
+它在 17833 端口用临时数据目录启动引擎，检查 `/healthz`、`state`、`chat`、一个已删除端点
 返回 `bot/unsupported`、UI 首页与 `api/bot/feed`，最后杀掉进程并删除数据目录。
 
 ## 启动器行为
 
-1. 若 `127.0.0.1:47832` 已在监听，直接打开窗口；
+1. 若 `127.0.0.1:17832` 已在监听，直接打开窗口；
 2. 否则以 `DETACHED_PROCESS` 启动 `ocbot-engine.exe`，传入数据/UI 目录；
 3. 轮询端口，就绪后启动 Edge：
 
    ```
-   msedge --app=http://127.0.0.1:47832/ --window-size=1280,840
+   msedge --app=http://127.0.0.1:17832/ --window-size=1280,840
    ```
 
 4. 启动器退出；引擎继续运行。
@@ -109,4 +109,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\smoke.ps1 -Payload d
 - Edge 是 Windows 自带的；没有做 Chromium 自带。
 - 程序没有托盘图标，窗口关闭后引擎按空闲退出。
 - 自动更新尚未实现（先手动替换 `OCBot.exe` / `ocbot-engine.exe` 后重装）。
-- 完整版与精简版可以装在同一台机器上，但共用端口 47832，不要同时启动。
+- 完整版与精简版可以装在同一台机器上，但共用端口 17832，不要同时启动。

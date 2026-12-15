@@ -10,7 +10,7 @@
 - 独立程序 `OCBot.exe`：启动引擎 → 等端口 → 开 Edge app 窗口 → 退出；引擎 900 秒无请求自退
 - 完整版 143 MB / 精简版 28 MB；Inno 安装包、zip、版本化 release + 签名清单
 - 更新：启动器后台检查 + 下载 + sha256 校验 + 暂存；关于页「检查更新」；`apply-update.ps1` 显式替换
-- 插件形态（Rune）保留，端口 47831 / 数据独立
+- 插件形态（Rune）保留，端口 17831 / 数据独立
 
 ### 引擎（opencode ↔ DS Bot 契约）
 
@@ -72,6 +72,13 @@ powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -BaseUrl https://ex
 3. 设置 → 模型：能看到 Provider 与模型数
 4. 详情面板：思考强度滑杆能改，`state.bots[0].effort` 跟随
 5. 新建 → 新建群聊：选管理员与成员；普通消息只有管理员回，`@成员` 只叫该成员
+
+## 上游同步（2026-12-15）
+
+- DS Bot 从 0.4.6 升级到 **0.4.12**（`third_party/DS-Bot`，旧版备份在 `_downloads/DS-Bot-prev`）
+- 契约端点 201 个（旧版 209）：已对接 36、已删除 63、未对接 102
+- 构建期 9 个转换全部仍然匹配；新增一处：`about.js` 的 `whenText` 内联，使 feedback 不再出 chunk
+- 默认端口从 47831/47832/47833 迁到 **17831/17832/17833**（本机 45000–48999 被 WSL/Hyper-V 预约占用）；启动器仍保留动态回退
 
 ## 验收记录（2026-12-05）
 
