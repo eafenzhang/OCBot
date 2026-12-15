@@ -4,6 +4,9 @@
 
 import { dirname, join } from 'node:path'
 import { exec } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { NOT_IMPLEMENTED, UNSUPPORTED, fail } from '../http/envelope.mjs'
 import { botView, buildState, effortList, modelRefOf } from '../domain/state.mjs'
@@ -34,10 +37,49 @@ export const MVP_ENDPOINTS = new Set([
   'terminal-open', 'terminal-list', 'terminal-read', 'terminal-input', 'terminal-resize', 'terminal-close', 'terminal-shells', 'usage-hourly', 'usage-sample',
   'create-room', 'update-room', 'delete-room', 'room-chat', 'group-rows', 'group-search', 'room-progress', 'room-todo',
   'stop-room-work', 'stop-member-work',
+  'set-prefs', 'folders', 'team-workspace', 'folder-pick', 'folder-mkdir', 'background-add', 'background-picture',
+  'set-chat-background', 'run-stats', 'markdown-image', 'file-download', 'thinking', 'duplicate-bot', 'set-main',
+  'presets', 'session-fork', 'provider-test', 'dismiss-view', 'set-flags', 'provider-add', 'provider-models',
+  'session-export', 'session-import', 'vcs-info', 'worktree-list', 'worktree-create', 'worktree-remove', 'worktree-switch',
+  'automation-list', 'automation-create', 'automation-update', 'automation-delete', 'automation-action',
 ])
 
 export function createHandlers(ctx) {
-  const { team, opencode, catalog, approvals, forms, staged, workspace, rooms, update, terminals, usage, autostart } = ctx
+  const { config, team, opencode, catalog, approvals, forms, staged, workspace, backgrounds, rooms, update, terminals, usage, autostart } = ctx
+
+  const newTransferId = (prefix) => {
+    const alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
+    const bytes = randomBytes(26)
+    let out = ''
+    for (let i = 0; i < 26; i += 1) out += alphabet[bytes[i] % alphabet.length]
+    return prefix + out
+  }
+
+  // Two imports of the same export must not collide with the original session or its
+  // message ids. Rewrite every occurrence of the old ids inside the transfer payload.
+  const remapTransfer = (data, directory) => {
+    const oldSession = String(data?.info?.id ?? '')
+    const map = new Map()
+    if (oldSession !== '') map.set(oldSession, newTransferId('ses_'))
+    for (const message of Array.isArray(data?.messages) ? data.messages : []) {
+      if (typeof message?.id === 'string' && message.id !== '') map.set(message.id, newTransferId('msg_'))
+    }
+    const walk = (value) => {
+      if (typeof value === 'string') return map.get(value) ?? value
+      if (Array.isArray(value)) return value.map(walk)
+      if (value !== null && typeof value === 'object') {
+        const out = {}
+        for (const [key, item] of Object.entries(value)) out[key] = walk(item)
+        return out
+      }
+      return value
+    }
+    const info = { ...walk(data.info ?? {}) }
+    delete info.fork
+    delete info.revert
+    if (directory) info.location = { directory }
+    return { info, messages: Array.isArray(data.messages) ? data.messages.map(walk) : [] }
+  }
 
   const resolveBot = (id) => {
     if (typeof id === 'string' && id !== '') {
@@ -65,6 +107,85 @@ export function createHandlers(ctx) {
     .filter(([, model]) => model?.type === undefined || model.type === 'text' || model.type === 'chat')
     .map(([modelId, model]) => ({ id: modelId, ref: id + '/' + modelId, name: model?.name ?? modelId }))
 
+  // opencode reads global configuration from <config dir>/opencode.json. Adding a custom
+  // provider means merging a providers entry into that file and asking opencode to reload.
+  async function configFilePath() {
+    const raw = await opencode.request('/config').catch(() => [])
+    const docs = Array.isArray(raw) ? raw : (raw?.data ?? [])
+    const dir = docs.find((doc) => doc?.type === 'directory' && typeof doc.path === 'string')?.path
+      ?? docs.find((doc) => typeof doc?.path === 'string')?.path
+    if (typeof dir !== 'string' || dir === '') return undefined
+    for (const name of ['opencode.json', 'opencode.jsonc']) {
+      const candidate = join(dir, name)
+      if (existsSync(candidate)) return candidate
+    }
+    return join(dir, 'opencode.json')
+  }
+
+  function readConfigText(file) {
+    if (!existsSync(file)) return { ok: true, config: {} }
+    let text = readFileSync(file, 'utf8')
+    // JSONC comments; strip line and block comments outside strings before parsing.
+    if (file.endsWith('.jsonc')) {
+      text = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+    }
+    try {
+      const parsed = JSON.parse(text)
+      return { ok: true, config: parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {} }
+    } catch (error) {
+      return { ok: false, error: 'opencode.json is not valid JSON: ' + (error?.message ?? 'parse error') }
+    }
+  }
+
+  async function writeProviderConfig(providerId, entry) {
+    const file = await configFilePath()
+    if (file === undefined) return { ok: false, error: 'opencode has no config directory' }
+    const read = readConfigText(file)
+    if (!read.ok) return read
+    const config = read.config
+    const providers = config.providers !== null && typeof config.providers === 'object' && !Array.isArray(config.providers)
+      ? { ...config.providers }
+      : {}
+    if (entry === null) delete providers[providerId]
+    else providers[providerId] = entry
+    config.providers = providers
+    try {
+      mkdirSync(dirname(file), { recursive: true })
+      writeFileSync(file, JSON.stringify(config, null, 2) + '\n', 'utf8')
+    } catch (error) {
+      return { ok: false, error: 'Could not write opencode.json: ' + (error?.message ?? 'write failed') }
+    }
+    await opencode.request('/location/reload', { method: 'POST', body: {} }).catch(() => {})
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    catalog.invalidate?.()
+    return { ok: true, file }
+  }
+
+  async function providerConfigOf(providerId) {
+    const documents = await configDocs()
+    for (const document of documents) {
+      const provider = document?.info?.providers?.[providerId]
+      if (provider !== undefined) return provider
+    }
+    return undefined
+  }
+
+  async function customDetailView(id) {
+    const entry = await providerConfigOf(id)
+    const models = Object.entries(entry?.models ?? {}).map(([modelId, model]) => ({ id: modelId, name: model?.name ?? modelId }))
+    const baseURL = entry?.settings?.baseURL ?? entry?.options?.baseURL ?? ''
+    return {
+      id,
+      displayName: { value: entry?.name ?? id },
+      baseURL: { value: baseURL },
+      api: { value: 'openai-completions', choices: ['openai-completions'] },
+      models: { user: models, served: models, installed: [], inherited: [] },
+      key: { configured: true, writable: true },
+      writable: true,
+      fields: ['displayName', 'baseURL', 'api', 'key', 'models'],
+    }
+  }
+
   async function providersView() {
     const documents = await configDocs()
     const byProvider = new Map()
@@ -90,9 +211,7 @@ export function createHandlers(ctx) {
       }
     }
     const providers = [...byProvider.values()].sort((a, b) => a.name.localeCompare(b.name))
-    // Adding or editing an endpoint is not wired to opencode's config yet; the page lists
-    // what exists and lets a key be entered.
-    return { available: true, providers, addable: [], protocols: [] }
+    return { available: true, providers, addable: [], protocols: ['openai-completions'] }
   }
 
   async function credentialEntries() {
@@ -591,6 +710,18 @@ export function createHandlers(ctx) {
     ['providers', async () => providersView()],
 
     ['provider-detail', async (body) => {
+      if (body.custom === true) {
+        return {
+          id: '',
+          displayName: { value: '' },
+          baseURL: { value: '' },
+          api: { value: 'openai-completions', choices: ['openai-completions'] },
+          models: { user: [], served: [], installed: [], inherited: [] },
+          key: { configured: false, writable: true },
+          writable: true,
+          fields: ['displayName', 'baseURL', 'api', 'key', 'models'],
+        }
+      }
       const id = String(body.provider ?? '')
       const view = await providersView()
       const provider = view.providers.find((entry) => entry.id === id)
@@ -605,15 +736,17 @@ export function createHandlers(ctx) {
           fields: ['key'],
         }
       }
+      const configured = await providerConfigOf(id)
+      if (configured !== undefined && configured.package !== undefined) {
+        return await customDetailView(id)
+      }
       return {
         id: provider.id,
         displayName: { value: provider.name },
-        baseURL: { value: '' },
+        baseURL: { value: configured?.settings?.baseURL ?? configured?.options?.baseURL ?? '' },
         api: { value: '', choices: [] },
         models: { user: provider.models.map((model) => model.id) },
         key: provider.key,
-        // Only the key is editable on this host; endpoint and model edits would have to
-        // be written back into opencode's config, which is not designed yet.
         fields: ['key'],
       }
     }],
@@ -622,26 +755,139 @@ export function createHandlers(ctx) {
       const provider = String(body.provider ?? '')
       if (body.value === null) await removeProviderKey(provider)
       else await saveProviderKey(provider, String(body.value ?? '').trim())
+      catalog.invalidate?.()
+      return providersView()
+    }],
+
+    ['provider-add', async (body) => {
+      const provider = String(body.provider ?? '').trim()
+      const idOk = /^[a-z0-9][a-z0-9._-]*$/i.test(provider)
+      if (!idOk) return fail('Use letters, numbers, dots, dashes or underscores for the provider id', 'bot/invalid')
+      const name = String(body.name ?? body.config?.displayName ?? provider).trim() || provider
+      const baseURL = String(body.baseURL ?? body.config?.baseURL ?? '').trim()
+      if (body.custom === true && baseURL === '') return fail('Enter the endpoint URL', 'bot/invalid')
+      const rawModels = Array.isArray(body.models) ? body.models : (Array.isArray(body.config?.models) ? body.config.models : [])
+      const models = {}
+      for (const item of rawModels) {
+        if (typeof item === 'string' && item.trim() !== '') models[item.trim()] = { name: item.trim() }
+        else if (item && typeof item.id === 'string' && item.id.trim() !== '') {
+          models[item.id.trim()] = { name: typeof item.name === 'string' && item.name.trim() !== '' ? item.name.trim() : item.id.trim() }
+        }
+      }
+      const entry = {
+        name,
+        package: 'aisdk:@ai-sdk/openai-compatible',
+        ...(baseURL === '' ? {} : { settings: { baseURL } }),
+        ...(Object.keys(models).length === 0 ? {} : { models }),
+      }
+      const saved = await writeProviderConfig(provider, entry)
+      if (!saved.ok) return fail(saved.error, 'bot/invalid')
+      const key = typeof body.key === 'string' ? body.key.trim() : ''
+      if (key !== '' && !(await saveProviderKey(provider, key))) {
+        return fail('The provider was added but the key could not be saved', 'bot/invalid')
+      }
       return providersView()
     }],
 
     ['provider-save', async (body) => {
       const provider = String(body.provider ?? body.id ?? '')
       const patch = body.patch ?? {}
+      const configured = await providerConfigOf(provider)
+      if (configured !== undefined && configured.package !== undefined) {
+        let baseURL = configured.settings?.baseURL ?? configured.options?.baseURL ?? ''
+        let name = configured.name ?? provider
+        let models = { ...(configured.models ?? {}) }
+        if (patch && typeof patch === 'object') {
+          if (typeof patch.displayName === 'string' && patch.displayName.trim() !== '') name = patch.displayName.trim()
+          if (typeof patch.baseURL === 'string') baseURL = patch.baseURL.trim()
+          if (patch.baseURL === null) baseURL = ''
+          if (Array.isArray(patch.models)) {
+            models = {}
+            for (const item of patch.models) {
+              if (item && typeof item.id === 'string' && item.id.trim() !== '') {
+                models[item.id.trim()] = { name: typeof item.name === 'string' && item.name.trim() !== '' ? item.name.trim() : item.id.trim() }
+              }
+            }
+          }
+        }
+        const saved = await writeProviderConfig(provider, {
+          ...configured,
+          name,
+          package: 'aisdk:@ai-sdk/openai-compatible',
+          settings: { ...(configured.settings ?? {}), ...(baseURL === '' ? {} : { baseURL }) },
+          models,
+        })
+        if (!saved.ok) return fail(saved.error, 'bot/invalid')
+        if (body.key === null) await removeProviderKey(provider)
+        else if (typeof body.key === 'string' && body.key.trim() !== '') await saveProviderKey(provider, body.key.trim())
+        catalog.invalidate?.()
+        return customDetailView(provider)
+      }
       if (patch !== null && typeof patch === 'object' && Object.keys(patch).length > 0) {
-        return fail('OC Bot cannot edit a provider endpoint yet', 'bot/unsupported')
+        return fail('This provider is managed outside OC Bot; only its key can be changed', 'bot/invalid')
       }
-      const key = typeof body.key === 'string' ? body.key.trim() : ''
-      if (key !== '' && !(await saveProviderKey(provider, key))) {
-        return fail('This key could not be saved', 'bot/invalid')
+      if (body.key === null) await removeProviderKey(provider)
+      else if (typeof body.key === 'string' && body.key.trim() !== '') {
+        if (!(await saveProviderKey(provider, body.key.trim()))) return fail('This key could not be saved', 'bot/invalid')
       }
-      return providersView()
+      catalog.invalidate?.()
+      const view = await providersView()
+      const providerView = view.providers.find((entry) => entry.id === provider)
+      return {
+        id: provider,
+        displayName: { value: providerView?.name ?? provider },
+        baseURL: { value: '' },
+        api: { value: '', choices: [] },
+        models: { user: (providerView?.models ?? []).map((model) => model.id) },
+        key: providerView?.key ?? { configured: false },
+        fields: ['key'],
+      }
     }],
 
     ['provider-remove', async (body) => {
-      await removeProviderKey(String(body.provider ?? ''))
+      const provider = String(body.provider ?? '')
+      const configured = await providerConfigOf(provider)
+      if (configured !== undefined && configured.package !== undefined) {
+        const saved = await writeProviderConfig(provider, null)
+        if (!saved.ok) return fail(saved.error, 'bot/invalid')
+      }
+      await removeProviderKey(provider)
+      catalog.invalidate?.()
       return providersView()
     }],
+
+    // What an OpenAI-compatible endpoint lists, for the model picker under a custom provider.
+    ['provider-models', async (body) => {
+      const baseURL = typeof body.baseURL === 'string' ? body.baseURL.trim() : ''
+      if (baseURL !== '') {
+        const url = baseURL.replace(/\/+$/, '') + '/models'
+        try {
+          const headers = { accept: 'application/json' }
+          if (typeof body.key === 'string' && body.key.trim() !== '') headers.authorization = 'Bearer ' + body.key.trim()
+          const response = await fetch(url, { headers, signal: AbortSignal.timeout(15_000) })
+          if (!response.ok) return fail('The endpoint answered HTTP ' + response.status, 'bot/invalid')
+          const json = await response.json().catch(() => ({}))
+          const rows = Array.isArray(json?.data) ? json.data : (Array.isArray(json?.models) ? json.models : [])
+          return rows
+            .map((row) => (typeof row === 'string' ? { id: row, name: row } : { id: String(row?.id ?? row?.name ?? ''), name: String(row?.name ?? row?.id ?? '') }))
+            .filter((row) => row.id !== '')
+        } catch (error) {
+          return fail(error?.message ?? 'Could not reach the endpoint', 'bot/invalid')
+        }
+      }
+      const provider = String(body.provider ?? '')
+      if (provider !== '') {
+        const configured = await providerConfigOf(provider)
+        if (configured !== undefined) {
+          return Object.entries(configured.models ?? {}).map(([id, model]) => ({ id, name: model?.name ?? id }))
+        }
+        const view = await providersView()
+        const found = view.providers.find((entry) => entry.id === provider)
+        return (found?.models ?? []).map((model) => ({ id: model.id, name: model.name }))
+      }
+      return []
+    }],
+
     ['stage-image', async (body) => {
       const entry = await staged.stageImage({
         data: body.data,
@@ -701,6 +947,28 @@ export function createHandlers(ctx) {
         team.save()
       }
 
+      if (patch.workDir !== undefined) {
+        const next = typeof patch.workDir === 'string' ? patch.workDir.trim() : ''
+        const target = next === '' ? team.workspace() : next
+        const old = existing.workspace
+        if (target !== old) {
+          let ok = true
+          try { await opencode.moveSession(existing.sessionId, target) } catch (error) { ok = false; ctx.log('warn', 'workdir move failed', { message: error?.message }) }
+          if (ok) existing.workspace = target
+        }
+      }
+
+      if (patch.agentPreset !== undefined) {
+        const preset = typeof patch.agentPreset === 'string' && patch.agentPreset !== '' ? patch.agentPreset : null
+        if (preset === null) delete existing.agentPreset
+        else existing.agentPreset = preset
+        if (preset !== null && preset !== 'default') {
+          await opencode.setAgent(existing.sessionId, preset).catch((error) => {
+            ctx.log('warn', 'agent preset switch failed', { message: error?.message, preset })
+          })
+        }
+      }
+
       if (typeof patch.model === 'string') {
         const slash = patch.model.indexOf('/')
         if (slash > 0) {
@@ -735,16 +1003,547 @@ export function createHandlers(ctx) {
       return botView(bot, undefined)
     }],
 
-    ['folder-list', async (body) => {
-      const root = typeof body.path === 'string' && body.path !== '' ? body.path : homedir()
-      const { readdir, stat } = await import('node:fs/promises')
-      const entries = await readdir(root, { withFileTypes: true })
-      const folders = entries
-        .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
-        .slice(0, 200)
-        .map((entry) => ({ name: entry.name, path: join(root, entry.name) }))
-      return { path: root, parent: dirname(root), folders }
+    ['set-prefs', async (body) => {
+      const prefs = team.setPrefs(body ?? {})
+      ctx.feed.emit('live', { key: 'prefs-' + Date.now() })
+      return prefs
     }],
+
+    // Folders and the team workspace, as the Settings → General and Bot working-folder
+    // controls expect: the team root is a path string, folders are remembered extras.
+    ['folders', async () => ({
+      team: team.workspace(),
+      folders: [],
+      data: config?.dataDir ?? '',
+    })],
+
+    ['team-workspace', async (body) => {
+      const clean = String(body.path ?? '').trim()
+      if (clean === '') return fail('Choose a folder', 'bot/invalid')
+      try {
+        const info = await import('node:fs/promises').then((fs) => fs.stat(clean))
+        if (!info.isDirectory()) return fail('Not a folder', 'bot/invalid')
+      } catch {
+        return fail('This folder does not exist', 'bot/invalid')
+      }
+      const old = team.workspace()
+      team.setWorkspace(clean)
+      for (const entry of team.state.bots) {
+        if (entry.workspace !== old && entry.workspace !== undefined) continue
+        entry.workspace = clean
+        if (entry.sessionId) await opencode.moveSession(entry.sessionId, clean).catch(() => {})
+      }
+      if (team.state.bots.length === 0) await team.ensure(clean).catch(() => {})
+      team.save()
+      ctx.feed.emit('live', { key: 'workspace-' + Date.now() })
+      return { team: clean }
+    }],
+
+    ['folder-pick', async () => {
+      if (process.platform !== 'win32') return undefined
+      const script = [
+        'Add-Type -AssemblyName System.Windows.Forms',
+        '$d = New-Object System.Windows.Forms.FolderBrowserDialog',
+        '$d.Description = "Select a folder"',
+        'if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($d.SelectedPath) }',
+      ].join('; ')
+      return await new Promise((resolve) => {
+        exec('powershell.exe -NoProfile -STA -Command "' + script.replaceAll('"', '\\"') + '"', { windowsHide: true, maxBuffer: 64 * 1024 }, (error, stdout) => {
+          const picked = String(stdout ?? '').trim().replace(/^"|"$/g, '')
+          resolve(error ? undefined : (picked === '' ? undefined : picked))
+        })
+      })
+    }],
+
+    ['folder-mkdir', async (body) => {
+      const result = await workspace.mkdir({
+        sessionId: body.sessionId,
+        path: typeof body.path === 'string' ? body.path : '',
+        name: typeof body.name === 'string' ? body.name : '',
+      })
+      if (result.error !== undefined) return fail(result.error, 'bot/invalid')
+      return result
+    }],
+
+    ['background-add', async (body) => {
+      const result = await backgrounds.add(body.image)
+      if (result.error !== undefined) return fail(result.error, 'bot/invalid')
+      return result
+    }],
+
+    ['background-picture', async (body) => backgrounds.read(String(body.id ?? ''))],
+
+    ['set-chat-background', async (body) => {
+      const background = body.background === null ? null : (body.background ?? null)
+      if (typeof body.roomId === 'string' && body.roomId !== '') {
+        const room = team.setRoomBackground(body.roomId, background)
+        if (room === undefined) return fail('Unknown group chat', 'bot/not-found')
+      } else {
+        const bot = resolveBot(String(body.botId ?? body.id ?? ''))
+        if (!bot) return fail('Unknown Bot', 'bot/not-found')
+        await team.updateBot(bot.id, { background })
+      }
+      ctx.feed.emit('live', { key: 'appearance-' + Date.now() })
+      return true
+    }],
+
+    // Turns, decode speed, cache hits and context pressure for the details drawer.
+    ['run-stats', async (body) => {
+      await team.ensure()
+      const bot = resolveBot(body.botId)
+      if (!bot) return fail('Unknown Bot', 'bot/not-found')
+      const page = await opencode.listMessages(bot.sessionId, '?limit=200&order=desc').catch(() => undefined)
+      const messages = (page?.data ?? []).slice().reverse()
+      let turns = 0
+      let decodeMs = 0
+      let decodeTokens = 0
+      let uncachedInputTokens = 0
+      let cacheReadTokens = 0
+      let cacheWriteTokens = 0
+      for (const message of messages) {
+        if (message?.type === 'user') { turns += 1; continue }
+        const tokens = message?.tokens
+        if (message?.type === 'assistant' && tokens && typeof tokens === 'object') {
+          uncachedInputTokens += Number(tokens.input ?? 0) || 0
+          cacheReadTokens += Number(tokens.cache?.read ?? 0) || 0
+          cacheWriteTokens += Number(tokens.cache?.write ?? 0) || 0
+          const out = (Number(tokens.output ?? 0) || 0) + (Number(tokens.reasoning ?? 0) || 0)
+          decodeTokens += out
+          const created = Number(message.time?.created ?? 0)
+          const first = Number(message.time?.firstToken ?? created)
+          const completed = Number(message.time?.completed ?? message.time?.streamed ?? 0)
+          if (completed > first) decodeMs += completed - first
+        }
+      }
+      let contextPressure
+      const usage = await opencode.contextUsage(bot.sessionId).catch(() => undefined)
+      if (usage?.window && (Number(usage.window.measured) > 0 || Number(usage.window.limit) > 0)) {
+        const used = Number(usage.window.measured ?? usage.estimatedTotal ?? 0)
+        const limit = Number(usage.window.limit ?? 0)
+        if (limit > 0) contextPressure = { pressureTokens: used, projectedTokens: used, contextWindow: limit }
+      }
+      return {
+        sessionStats: { turns, decodeMs, decodeTokens },
+        tokenUsage: { uncachedInputTokens, cacheReadTokens, cacheWriteTokens },
+        ...(contextPressure === undefined ? {} : { contextPressure }),
+      }
+    }],
+
+    // A markdown image in a reply: resolve it inside the session workspace and return bytes.
+    ['markdown-image', async (body) => {
+      const bot = resolveBot(String(body.sessionId ?? body.botId ?? ''))
+      const result = await workspace.image({
+        sessionId: bot?.sessionId ?? (typeof body.sessionId === 'string' ? body.sessionId : ''),
+        path: String(body.path ?? ''),
+      })
+      if (result.error !== undefined) return fail(result.error, 'bot/invalid')
+      return result
+    }],
+
+    // Delivered files: return the bytes in one response (fileChunks accepts a single part).
+    ['file-download', async (body) => {
+      const bot = resolveBot(String(body.sessionId ?? body.botId ?? ''))
+      const sessionId = bot?.sessionId ?? String(body.sessionId ?? '')
+      if (typeof body.path === 'string' && body.path !== '') {
+        const result = await workspace.download({ sessionId, path: body.path })
+        if (result.error !== undefined) return fail(result.error, 'bot/unavailable')
+        return { name: result.name, mime: result.mime, size: result.size, bytes: result.bytes.toString('base64') }
+      }
+      const attachmentId = typeof body.attachmentId === 'string' ? body.attachmentId : ''
+      const match = /^(.+):(\d+)$/.exec(attachmentId)
+      if (match !== null && sessionId !== '') {
+        const page = await opencode.listMessages(sessionId, '?limit=200&order=desc').catch(() => undefined)
+        const message = (page?.data ?? []).find((entry) => entry?.id === match[1])
+        const file = Array.isArray(message?.files) ? message.files[Number(match[2])] : undefined
+        if (file && typeof file.data === 'string' && file.data !== '') {
+          const bytes = Buffer.from(file.data, 'base64')
+          return { name: String(file.name ?? 'file'), mime: String(file.mime ?? 'application/octet-stream'), size: bytes.length, bytes: file.data }
+        }
+      }
+      return fail('This file cannot be downloaded here', 'bot/unavailable')
+    }],
+
+    // How long the reasoning took in one turn, as the transcript's thought row shows it.
+    ['thinking', async (body) => {
+      const bot = resolveBot(String(body.sessionId ?? body.botId ?? ''))
+      const sessionId = bot?.sessionId ?? String(body.sessionId ?? '')
+      if (sessionId === '') return {}
+      const turn = Number(body.turn)
+      if (!Number.isFinite(turn)) return {}
+      const page = await opencode.listMessages(sessionId, '?limit=200&order=desc').catch(() => undefined)
+      const messages = (page?.data ?? []).slice().reverse()
+      let current = -1
+      let ms = 0
+      let found = false
+      for (const message of messages) {
+        if (message?.type === 'user') { current += 1; continue }
+        if (current !== turn || message?.type !== 'assistant') continue
+        for (const block of Array.isArray(message.content) ? message.content : []) {
+          if (block?.type !== 'reasoning') continue
+          const start = Number(block.time?.created ?? 0)
+          const end = Number(block.time?.completed ?? 0)
+          if (start > 0 && end >= start) { ms += end - start; found = true }
+        }
+      }
+      return found ? { ms } : {}
+    }],
+
+    ['duplicate-bot', async (body) => {
+      await team.ensure()
+      const source = team.bot(String(body.id ?? body.botId ?? ''))
+      if (!source) return fail('Unknown Bot', 'bot/not-found')
+      const directory = source.workspace || team.workspace()
+      let session
+      try {
+        session = await opencode.forkSession(source.sessionId, {})
+      } catch {
+        session = await opencode.createSession({ location: { directory } })
+      }
+      if (!session?.id) return fail('opencode could not copy the session', 'bot/unavailable')
+      const copy = team.addBot({
+        name: typeof body.name === 'string' && body.name !== '' ? body.name : source.name + ' (copy)',
+        role: source.role,
+        color: source.color,
+        sessionId: session.id,
+        workspace: directory,
+        model: source.model,
+        effort: source.effort,
+        source: source.id,
+      })
+      ctx.feed.emit('live', { key: 'bots-' + Date.now() })
+      return botView(copy, copy.model)
+    }],
+
+    ['set-main', async (body) => {
+      const id = String(body.id ?? body.botId ?? '')
+      const bot = team.setMain(id)
+      if (!bot) return fail('Unknown Bot', 'bot/not-found')
+      ctx.feed.emit('live', { key: 'main-' + Date.now() })
+      return true
+    }],
+
+    ['set-flags', async (body) => {
+      const bot = team.bot(String(body.id ?? body.botId ?? ''))
+      if (!bot) return fail('Unknown Bot', 'bot/not-found')
+      const patch = {}
+      if (typeof body.pinned === 'boolean') patch.pinned = body.pinned
+      if (typeof body.hidden === 'boolean') patch.hidden = body.hidden
+      await team.updateBot(bot.id, patch)
+      ctx.feed.emit('live', { key: 'flags-' + Date.now() })
+      return botView(bot, bot.model)
+    }],
+
+    // The DSH settings sections are not this host's; answer empty so the shell settles.
+    ['engine-settings-list', async () => ({ sections: [], items: [], preferences: null })],
+
+    // Scheduled tasks live behind opencode automations; the DSH schedule page is not
+    // shown in this build, but its background poll still asks for an empty view.
+    ['engine-account-state', async () => ({ available: false, view: null })],
+    ['engine-account-start', async () => fail('OC Bot does not sign in to a cloud account', 'bot/unsupported')],
+    ['engine-account-signin', async () => fail('OC Bot does not sign in to a cloud account', 'bot/unsupported')],
+    ['engine-account-signout', async () => ({ available: false, view: null })],
+    ['schedules', async () => ({
+      available: true, scriptAvailable: false, tasks: [], pending: false,
+      canPause: false, restartRequired: false, canEnable: false, reason: '',
+    })],
+    ['session-controls', async () => ({})],
+
+    // DS Bot's Agent presets map to opencode's agents: choosing one switches the session agent.
+    ['presets', async () => {
+      const raw = await opencode.agents().catch(() => undefined)
+      const list = Array.isArray(raw) ? raw : (raw?.data ?? [])
+      const presets = list.map((entry) => ({
+        id: String(entry.id ?? ''),
+        name: String(entry.name ?? entry.id ?? ''),
+        description: String(entry.description ?? ''),
+        ...(entry.mode ? { mode: entry.mode } : {}),
+      })).filter((entry) => entry.id !== '')
+      return {
+        presets,
+        dsBotDefault: { id: 'standard', name: 'Standard', effective: { id: 'standard', name: 'Standard', usable: true } },
+      }
+    }],
+
+    ['session-fork', async (body) => {
+      await team.ensure()
+      const bot = resolveBot(String(body.sessionId ?? body.botId ?? ''))
+      if (!bot) return fail('Unknown session', 'bot/not-found')
+      const sessionId = typeof body.sessionId === 'string' && body.sessionId !== ''
+        ? (team.bot(body.sessionId)?.sessionId ?? body.sessionId)
+        : bot.sessionId
+      const before = typeof body.before === 'string' ? body.before : (typeof body.messageId === 'string' && body.messageId !== '' ? body.messageId : undefined)
+      let forked
+      try {
+        forked = await opencode.forkSession(sessionId, before === undefined ? {} : { before })
+      } catch (error) {
+        return fail(error?.message ?? 'opencode could not fork the session', 'bot/unavailable')
+      }
+      if (!forked?.id) return fail('opencode returned no forked session', 'bot/unavailable')
+      const branch = team.addBot({
+        name: typeof body.name === 'string' && body.name !== '' ? body.name : bot.name + ' (branch)',
+        role: bot.role,
+        color: bot.color,
+        sessionId: forked.id,
+        workspace: bot.workspace || team.workspace(),
+        model: bot.model,
+        effort: bot.effort,
+        source: bot.id,
+      })
+      ctx.feed.emit('live', { key: 'bots-' + Date.now() })
+      return { sessionId: forked.id, botId: branch.id }
+    }],
+
+    // Check a provider from the Models page. A custom endpoint is probed over HTTP;
+    // a configured provider answers from opencode's own model catalog.
+    ['provider-test', async (body) => {
+      const started = Date.now()
+      const model = typeof body.model === 'string' && body.model !== '' ? body.model : undefined
+      const baseURL = typeof body.baseURL === 'string' ? body.baseURL.trim() : ''
+      if (baseURL !== '') {
+        const url = baseURL.replace(/\/+$/, '') + '/models'
+        try {
+          const headers = { accept: 'application/json' }
+          if (typeof body.key === 'string' && body.key.trim() !== '') headers.authorization = 'Bearer ' + body.key.trim()
+          const response = await fetch(url, { headers, signal: AbortSignal.timeout(15_000) })
+          const latencyMs = Date.now() - started
+          if (!response.ok) {
+            return { ok: false, mode: model ? 'model' : 'models', ...(model ? { model } : {}), status: response.status, statusCode: response.status, latencyMs, error: 'HTTP ' + response.status }
+          }
+          const json = await response.json().catch(() => ({}))
+          const count = Array.isArray(json?.data) ? json.data.length : (Array.isArray(json?.models) ? json.models.length : undefined)
+          return { ok: true, mode: model ? 'model' : 'models', ...(model ? { model } : {}), ...(count === undefined ? {} : { count }), latencyMs }
+        } catch (error) {
+          return { ok: false, mode: model ? 'model' : 'models', ...(model ? { model } : {}), latencyMs: Date.now() - started, error: error?.message ?? 'Connection failed' }
+        }
+      }
+      const view = await providersView().catch(() => ({ providers: [] }))
+      const provider = view.providers.find((entry) => entry.id === String(body.provider ?? ''))
+      const latencyMs = Date.now() - started
+      if (provider === undefined) return { ok: false, mode: model ? 'model' : 'models', ...(model ? { model } : {}), latencyMs, error: 'Unknown provider' }
+      if (model !== undefined && !provider.models.some((entry) => entry.id === model || entry.ref === model)) {
+        return { ok: false, mode: 'model', model, latencyMs, error: 'Unknown model' }
+      }
+      return { ok: true, mode: model ? 'model' : 'models', ...(model ? { model } : {}), count: provider.models.length, latencyMs }
+    }],
+
+    ['dismiss-view', async (body) => {
+      const entry = forms.bySession(String(body.sessionId ?? ''))
+      if (entry === undefined) return true
+      await opencode.cancelForm(entry.sessionId, entry.id).catch(() => {})
+      forms.drop(entry.id)
+      team.save()
+      ctx.feed.emit('live', { key: 'forms-' + Date.now() })
+      return true
+    }],
+
+    // Session export / import: opencode's own transfer format, wrapped into a new Bot so
+    // the imported conversation is reachable in the sidebar.
+    ['session-export', async (body) => {
+      await team.ensure()
+      const bot = resolveBot(String(body.sessionId ?? body.botId ?? ''))
+      const sessionId = typeof body.sessionId === 'string' && body.sessionId !== ''
+        ? (team.bot(body.sessionId)?.sessionId ?? body.sessionId)
+        : bot?.sessionId
+      if (!sessionId) return fail('No session to export', 'bot/not-found')
+      const data = await opencode.exportSession(sessionId)
+      return { sessionId, data }
+    }],
+
+    ['session-import', async (body) => {
+      await team.ensure()
+      const payload = body.data ?? body
+      if (!payload || typeof payload !== 'object' || !payload.info || !Array.isArray(payload.messages)) {
+        return fail('This file is not an OC Bot session export', 'bot/invalid')
+      }
+      const directory = typeof body.directory === 'string' && body.directory !== '' ? body.directory : team.workspace()
+      const info = payload.info
+      const remapped = remapTransfer(payload, directory)
+      let imported
+      try {
+        imported = await opencode.importSession({
+          info: remapped.info,
+          messages: remapped.messages,
+          location: { directory },
+        })
+      } catch (error) {
+        // An older opencode without remappable ids still gets one clear answer.
+        return fail(error?.detail || error?.message || 'opencode could not import this session', 'bot/invalid')
+      }
+      const sessionId = imported?.id ?? imported?.sessionID
+      if (!sessionId) return fail('opencode returned no imported session', 'bot/unavailable')
+      const entry = team.addBot({
+        name: typeof body.name === 'string' && body.name !== '' ? body.name : (info?.title || 'Imported Bot'),
+        role: 'Member',
+        sessionId,
+        workspace: directory,
+        source: 'import',
+      })
+      ctx.feed.emit('live', { key: 'bots-' + Date.now() })
+      return { sessionId, botId: entry.id, bot: botView(entry, entry.model) }
+    }],
+
+    // Working tree state for the Changes drawer header: branch plus status rows.
+    ['vcs-info', async (body) => {
+      const bot = resolveBot(String(body.sessionId ?? body.botId ?? ''))
+      const directory = body.directory || bot?.workspace || team.workspace()
+      const query = '?location[directory]=' + encodeURIComponent(directory)
+      let branch
+      let provider
+      let defaultBranch
+      const raw = await opencode.request('/vcs' + query).catch(() => undefined)
+      const info = raw?.data ?? raw
+      if (info && typeof info === 'object' && info.branch && typeof info.branch === 'object') {
+        branch = info.branch.current ?? undefined
+        defaultBranch = info.branch.default ?? undefined
+        provider = info.provider
+      }
+      if (!branch) {
+        const branches = await opencode.request('/vcs/branch' + query).catch(() => undefined)
+        const list = branches?.data ?? branches
+        if (Array.isArray(list) && list.length === 1) branch = list[0]
+      }
+      if (!branch) {
+        branch = await new Promise((resolve) => {
+          exec('git -C "' + String(directory).replaceAll('"', '') + '" rev-parse --abbrev-ref HEAD', { windowsHide: true, timeout: 3000 }, (error, stdout) => {
+            const name = String(stdout ?? '').trim()
+            resolve(error ? undefined : (name === '' || name === 'HEAD' ? undefined : name))
+          })
+        })
+      }
+      const statusRaw = await opencode.request('/vcs/status' + query).catch(() => undefined)
+      const status = statusRaw?.data ?? statusRaw
+      return {
+        directory,
+        branch: branch ?? null,
+        ...(defaultBranch === undefined ? {} : { defaultBranch }),
+        ...(provider === undefined ? {} : { provider }),
+        status: Array.isArray(status) ? status : [],
+      }
+    }],
+
+    // Worktrees for a project directory: list, create and remove through opencode.
+    ['worktree-list', async (body) => {
+      const bot = resolveBot(String(body.sessionId ?? body.botId ?? ''))
+      const directory = body.directory || bot?.workspace || team.workspace()
+      const projects = await opencode.request('/project').catch(() => [])
+      const list = Array.isArray(projects) ? projects : (projects?.data ?? [])
+      const project = list.find((entry) => entry?.canonical && String(entry.canonical).toLowerCase() === String(directory).toLowerCase()) ?? list[0]
+      if (!project?.id) return { directory, projectID: null, worktrees: [] }
+      const query = '?projectID=' + encodeURIComponent(project.id)
+      const raw = await opencode.request('/worktree' + query).catch(() => [])
+      const rows = Array.isArray(raw) ? raw : (raw?.data ?? [])
+      return { directory, projectID: project.id, worktrees: rows.map((entry) => (typeof entry === 'string' ? { directory: entry } : entry)) }
+    }],
+
+    ['worktree-create', async (body) => {
+      const bot = resolveBot(String(body.sessionId ?? body.botId ?? ''))
+      const directory = body.directory || bot?.workspace || team.workspace()
+      const projects = await opencode.request('/project').catch(() => [])
+      const list = Array.isArray(projects) ? projects : (projects?.data ?? [])
+      const project = list.find((entry) => entry?.canonical && String(entry.canonical).toLowerCase() === String(directory).toLowerCase()) ?? list[0]
+      if (!project?.id) return fail('This folder is not an opencode project', 'bot/invalid')
+      const name = String(body.name ?? '').trim()
+      if (name === '') return fail('Give the worktree a name', 'bot/invalid')
+      const payload = { projectID: project.id, name }
+      if (typeof body.branch === 'string' && body.branch.trim() !== '') payload.branch = body.branch.trim()
+      if (typeof body.target === 'string' && body.target.trim() !== '') payload.directory = body.target.trim()
+      const created = await opencode.createWorktree(payload)
+      return { directory: created?.directory ?? created?.data?.directory ?? null }
+    }],
+
+    ['worktree-switch', async (body) => {
+      const bot = resolveBot(String(body.sessionId ?? body.botId ?? ''))
+      if (!bot) return fail('Unknown Bot', 'bot/not-found')
+      const directory = String(body.directory ?? '').trim()
+      if (directory === '') return fail('Missing worktree', 'bot/invalid')
+      try {
+        const info = await import('node:fs/promises').then((fs) => fs.stat(directory))
+        if (!info.isDirectory()) return fail('Not a folder', 'bot/invalid')
+      } catch {
+        return fail('This worktree does not exist', 'bot/invalid')
+      }
+      await opencode.moveSession(bot.sessionId, directory)
+      bot.workspace = directory
+      delete bot.workDir
+      team.save()
+      ctx.feed.emit('live', { key: 'workspace-' + Date.now() })
+      return { directory }
+    }],
+
+    ['worktree-remove', async (body) => {
+      const directory = String(body.directory ?? '').trim()
+      const projectID = String(body.projectID ?? '').trim()
+      if (directory === '' || projectID === '') return fail('Missing worktree', 'bot/invalid')
+      await opencode.removeWorktree({ projectID, directory, force: body.force === true })
+      return true
+    }],
+
+    // Scheduled tasks are opencode automations. The window uses its own small panel; the
+    // payload adapts prompt-based automations to a few simple trigger forms.
+    ['automation-list', async (body) => {
+      const query = typeof body.sessionId === 'string' && body.sessionId !== '' && body.sessionId !== 'all'
+        ? '?sessionID=' + encodeURIComponent(body.sessionId)
+        : ''
+      const rows = await opencode.automations(query).catch(() => [])
+      return { automations: Array.isArray(rows) ? rows : [] }
+    }],
+
+    ['automation-create', async (body) => {
+      await team.ensure()
+      const bot = resolveBot(String(body.botId ?? ''))
+      const sessionId = typeof body.sessionId === 'string' && body.sessionId !== ''
+        ? (team.bot(body.sessionId)?.sessionId ?? body.sessionId)
+        : bot?.sessionId
+      if (!sessionId) return fail('No session for the task', 'bot/not-found')
+      const name = String(body.name ?? '').trim()
+      const prompt = String(body.prompt ?? '').trim()
+      if (name === '') return fail('Give the task a name', 'bot/invalid')
+      if (prompt === '') return fail('Write what the task should ask', 'bot/invalid')
+      let trigger = body.trigger
+      if (!trigger || typeof trigger !== 'object') {
+        const kind = String(body.kind ?? 'every')
+        if (kind === 'cron') trigger = { type: 'cron', cron: String(body.expression ?? '').trim() }
+        else if (kind === 'at') trigger = { type: 'at', at: String(body.at ?? '').trim() }
+        else trigger = { type: 'every', every: String(body.every ?? '1 hour').trim() }
+      }
+      const directory = bot?.workspace || team.workspace()
+      const created = await opencode.createAutomation({
+        sessionID: sessionId,
+        directory,
+        name,
+        trigger,
+        action: { type: 'prompt', prompt },
+        ...(typeof body.expires === 'string' && body.expires.trim() !== '' ? { expires: body.expires.trim() } : {}),
+      })
+      return created?.data ?? created
+    }],
+
+    ['automation-update', async (body) => {
+      const id = String(body.id ?? '').trim()
+      if (id === '') return fail('Missing task', 'bot/invalid')
+      const answer = await opencode.updateAutomation(id, body.patch ?? {})
+      return answer?.data ?? answer
+    }],
+
+    ['automation-delete', async (body) => {
+      const id = String(body.id ?? '').trim()
+      if (id === '') return fail('Missing task', 'bot/invalid')
+      await opencode.deleteAutomation(id)
+      return true
+    }],
+
+    ['automation-action', async (body) => {
+      const id = String(body.id ?? '').trim()
+      const action = String(body.action ?? '').trim()
+      if (id === '' || !['pause', 'resume', 'run'].includes(action)) return fail('Invalid task action', 'bot/invalid')
+      const answer = await opencode.automationAction(id, action)
+      return answer?.data ?? answer
+    }],
+
+    ['folder-list', async (body) => workspace.listAbsolute(
+      typeof body.path === 'string' && body.path !== '' ? body.path : homedir(),
+      { includeHidden: body.includeHidden === true },
+    )],
   ])
 
   return handlers

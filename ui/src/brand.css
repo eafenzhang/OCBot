@@ -10,3 +10,16 @@
 html {
   --dsbot-product-name: "OC Bot";
 }
+/* Speech input is a DSH plugin; this host has no recogniser yet. */
+.bt-mic,
+.bt-voice {
+  display: none !important;
+}
+
+/* The avatar library belongs to the DSH host. */
+.bt-avatar-trigger {
+  pointer-events: none;
+}
+.bt-avatar-trigger .bt-avatar-pencil {
+  display: none;
+}

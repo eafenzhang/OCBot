@@ -17,7 +17,7 @@
 ;   iscc /DSlim=1 packaging\ocbot.iss     slim
 #ifdef Slim
   #define PayloadDir "..\dist\OCBot-slim"
-  #define OutputName "OCBot-Slim-Setup-" + MyAppVersion
+  #define OutputName "OCBot-Standalone-Setup-" + MyAppVersion
 #else
   #define PayloadDir "..\dist\OCBot"
   #define OutputName "OCBot-Setup-" + MyAppVersion
@@ -66,7 +66,7 @@ Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}
 [UninstallRun]
 ; The engine holds its own exe open while it runs. Find it by the port it owns, so a
 ; Rune-plugin engine on 47831 is left alone.
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""Get-NetTCPConnection -LocalPort 47832 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1 | ForEach-Object {{ Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }}"""; Flags: runhidden waituntilterminated; RunOnceId: "StopEngine"
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""Get-NetTCPConnection -LocalPort 17832 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1 | ForEach-Object {{ Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }}"""; Flags: runhidden waituntilterminated; RunOnceId: "StopEngine"
 
 [UninstallDelete]
 ; Engine data lives outside {app}; remove only the launcher log, keep user data by default.

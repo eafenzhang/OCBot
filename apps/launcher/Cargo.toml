@@ -8,3 +8,7 @@ publish = false
 [[bin]]
 name = "OCBot"
 path = "src/main.rs"
+
+[features]
+# Embeds ocbot-engine.exe and the UI zip into the launcher for a single-file exe.
+embed = []

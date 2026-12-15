@@ -1,6 +1,12 @@
 // One place knows opencode's routes. When opencode moves, only this file changes.
 // No SDK dependency: the routes are stable HTTP, and a dependency would pin us twice.
 
+const locationQuery = (directory) => (
+  typeof directory === 'string' && directory !== ''
+    ? `?location[directory]=${encodeURIComponent(directory)}`
+    : ''
+)
+
 export function createOpencodeClient({ url, auth }) {
   // Every route below is under the server's `/api` prefix; `/` is its own web app.
   const base = url.replace(/\/+$/, '') + '/api'
@@ -82,6 +88,66 @@ export function createOpencodeClient({ url, auth }) {
     commitRevert: (id) => request(`/session/${encodeURIComponent(id)}/revert/commit`, { method: 'POST' }),
     compactSession: (id, body) => request(`/session/${encodeURIComponent(id)}/compact`, { method: 'POST', body }),
     providers: () => request('/config/providers'),
+    forkSession: async (id, body = {}) => {
+      const answer = await request(`/session/${encodeURIComponent(id)}/fork`, { method: 'POST', body })
+      return answer?.data ?? answer
+    },
+    exportSession: async (id) => {
+      const answer = await request(`/experimental/session/${encodeURIComponent(id)}/export`)
+      return answer?.data ?? answer
+    },
+    importSession: async (body) => {
+      const answer = await request('/experimental/session/import', { method: 'POST', body })
+      return answer?.data ?? answer
+    },
+    contextUsage: async (id) => {
+      const answer = await request(`/experimental/session/${encodeURIComponent(id)}/context/usage`)
+      return answer?.data ?? answer
+    },
+    vcsStatus: (directory) => request('/vcs/status' + locationQuery(directory)),
+    vcsBranch: (directory) => request('/vcs/branch' + locationQuery(directory)),
+    vcsDiff: (directory) => request('/vcs/diff' + locationQuery(directory)),
+    worktrees: async () => {
+      const answer = await request('/worktree')
+      return Array.isArray(answer) ? answer : (answer?.data ?? [])
+    },
+    createWorktree: (body) => request('/worktree', { method: 'POST', body }),
+    removeWorktree: (body) => request('/worktree', { method: 'DELETE', body }),
+    savedPermissions: async () => {
+      const answer = await request('/permission/saved')
+      return answer?.data ?? answer
+    },
+    updateSavedPermission: (id, body) => request(`/permission/saved/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
+    removeSavedPermission: (id) => request(`/permission/saved/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    permissionRequests: async () => {
+      const answer = await request('/permission/request')
+      return answer?.data ?? answer
+    },
+    activateSkill: (id, body) => request(`/experimental/session/${encodeURIComponent(id)}/skill`, { method: 'POST', body }),
+    sessionInbox: async (id) => {
+      const answer = await request(`/session/${encodeURIComponent(id)}/inbox`)
+      return answer?.data ?? answer
+    },
+    updateInbox: (id, itemId, body) => request(`/session/${encodeURIComponent(id)}/inbox/${encodeURIComponent(itemId)}`, { method: 'PATCH', body }),
+    deleteInbox: (id, itemId) => request(`/session/${encodeURIComponent(id)}/inbox/${encodeURIComponent(itemId)}`, { method: 'DELETE' }),
+    automations: async (query = '') => {
+      const answer = await request('/experimental/automation' + query)
+      return answer?.data ?? answer
+    },
+    createAutomation: (body) => request('/experimental/automation', { method: 'POST', body }),
+    updateAutomation: (id, body) => request(`/experimental/automation/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
+    deleteAutomation: (id) => request(`/experimental/automation/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    automationAction: (id, action) => request(`/experimental/automation/${encodeURIComponent(id)}/${action}`, { method: 'POST' }),
+    jobs: async (query = '') => {
+      const answer = await request('/experimental/job' + query)
+      return answer?.data ?? answer
+    },
+    cancelJob: (id) => request(`/experimental/job/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
+    fsFind: async (query) => {
+      const answer = await request('/fs/find' + query)
+      return answer?.data ?? answer
+    },
+    fsWrite: (body) => request('/experimental/fs/write', { method: 'POST', body }),
     events: (signal) => fetch(`${base}/event`, {
       headers: { accept: 'text/event-stream', ...(auth ? { authorization: auth } : {}) },
       signal,

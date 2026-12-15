@@ -51,28 +51,19 @@
 5. 托盘 + 单实例 + 更新渠道（2–3 天，交付体验）
 
 
-## 五、2026-12-15 升级 0.4.12 后的核查补充
+## 五、2026-12-15 升级 0.4.12 后的核查补充（已执行）
 
-完整清单见 [gaps.md](gaps.md)。这次除原有条目外，核查还发现两类：
+> 2026-12-15 已完成第一、二档主要项，详见 [gaps.md](gaps.md) 与 [status.md](status.md)。
 
-**保留界面里已有入口但后端没接（先补）**
+**已补齐**
 
-- `set-prefs`：外观/通用偏好保存（当前修改主题会报错）
-- `dsBotApp.dataLocation`：设置→通用页崩溃；连带 `folders` `team-workspace` `presets` `engine-settings-*`
-- `background-add` `background-picture` `set-chat-background`：窗口/聊天背景图片
-- `run-stats`、`markdown-image`、`file-download`、`thinking`：详情状态行、Markdown 图、文件下载、思考时长
-- `duplicate-bot`、`set-main`：Bot 右键「复制一份」
-- `schedules` / `schedule-*`：输入框「+ → 定时任务」入口（可映射 opencode `/experimental/automation`）
-- `speech-*`：听写/语音对话按钮（可映射 generate/speech、transcription，或先隐藏）
-- `provider-test` / `provider-add` / `provider-models`：Provider 详情「测试」和自定义服务商
-- 「经典 Agent 模式」菜单项：会切到 DSH Agent 并报 `add-agent` 未实现；先隐藏或做 classic adapter
-- 0.4.12 新增：`session-fork`、`folder-mkdir`、`stop-subagent`
+- 死入口/回归：通用页 `dsBotApp.dataLocation` 崩溃、`set-prefs`、背景图、`folders`/`team-workspace`/`folder-pick`/`folder-mkdir`、`presets` 映射 opencode agents、Provider 测试与自定义 Provider、经典 Agent 模式/语音/旧定时任务等入口隐藏
+- 高频端点：`run-stats`、`markdown-image`、`file-download`、`thinking`、`duplicate-bot`、`set-main`、`set-flags`、`dismiss-view`、`session-fork`
+- 新功能：`session-export`/`session-import`（关于页会话备份）、`vcs-info`+worktree 列表/创建/切换（改动抽屉头部）、定时任务（opencode automation 抽屉）
+- 运行时自动识别 + 在线安装；单文件独立 exe `dist/OCBot-Standalone-0.1.0.exe`
 
-**opencode 有接口、还没入口**
+**仍可继续（未做）**
 
-- 会话分支 `POST /session/{id}/fork`（与 backlog #3 合并）
-- 会话导出/导入 `/experimental/session/{id}/export`、`/import`（#10）
-- VCS / worktree（#9）
-- 权限规则 `/permission/saved`、会话收件箱 `/session/{id}/inbox`、技能激活、MCP 管理、文件搜索/写入
-- 定时任务/后台任务 `/experimental/automation`、`/experimental/job`
-- 自定义 Provider / 凭证 / 集成；默认模型；联网搜索；图片/视频/语音生成
+- 契约剩余 81 个：多为已删/云端能力、团队调度协议、经典 Agent 模式与旧定时任务协议
+- 交付体验：托盘图标、单实例聚焦、更新渠道 stable/beta、增量更新、代码签名、完整 i18n/无障碍
+- 可选：联网搜索设置、MCP 管理写操作、工作区文件编辑/搜索、图片/视频/语音生成、远程机器、群待办界面入口

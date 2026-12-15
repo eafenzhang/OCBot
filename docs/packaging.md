@@ -26,9 +26,14 @@ OC Bot 有两条分发线，共用同一套引擎与 UI：
 | 构建 | 安装包 | 前提 |
 | --- | --- | --- |
 | 完整版 `OCBot-Setup-0.1.0.exe` | 143 MB | 无，开箱即用 |
-| 精简版 `OCBot-Slim-Setup-0.1.0.exe` | 28 MB | 机器上已有 opencode（Rune 或独立安装） |
+| 独立版/精简版 `OCBot-Standalone-Setup-0.1.0.exe` | 30 MB | 自动识别本机运行时；未安装时在线下载安装 |
+| 单文件独立 exe `OCBot-Standalone-0.1.0.exe` | 98 MB | 内嵌引擎与 UI；自动识别/在线安装运行时 |
 
-精简版不带 CLI，引擎按以下顺序查找已有的：
+独立版不带 CLI：启动器会先检查本机是否已有 opencode 运行时（Rune 安装、常见目录、PATH、`%APPDATA%\OCBot\runtime`）；
+找不到时会显示安装进度页，自动从默认来源下载压缩包、解压到数据目录的 `runtime\opencode-cli.exe`、验证版本后启动。
+下载地址可用 `OCBOT_RUNTIME_URL` 或 `settings.json` 的 `runtimeUrl` 覆盖，可用 `OCBOT_RUNTIME_SHA256`/`runtimeSha256` 校验。
+
+引擎按以下顺序查找已有的：
 
 1. `OCBOT_OPENCODE_BIN` 环境变量
 2. 引擎同目录 / `resources/opencode/`
@@ -43,8 +48,11 @@ OC Bot 有两条分发线，共用同一套引擎与 UI：
 # 完整版：启动器 + 引擎 + UI + opencode CLI
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1
 
-# 精简版：不带 CLI
+# 精简版：不带 CLI（运行时自动识别/在线安装）
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1 -Slim
+
+# 单文件独立 exe：内嵌引擎 + UI（同样自动识别/在线安装运行时）
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1 -Embedded
 ```
 
 产物：
@@ -58,6 +66,7 @@ dist/OCBot-slim/            精简版载荷
   resources/opencode/       仅完整版有
 dist/OCBot-win-x64.zip
 dist/OCBot-slim-win-x64.zip
+dist/OCBot-Standalone-0.1.0.exe   （-Embedded 单文件独立 exe）
 ```
 
 `-SkipUi` 复用现有的 `ui/dist`，`-SkipEngine` 复用 `dist/ocbot-engine.exe`。
@@ -69,8 +78,8 @@ dist/OCBot-slim-win-x64.zip
 
 ```powershell
 $iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
-& $iscc packaging\ocbot.iss             # 完整版
-& $iscc /DSlim=1 packaging\ocbot.iss    # 精简版
+& $iscc packaging\ocbot.iss             # 完整版 OCBot-Setup-0.1.0.exe
+& $iscc /DSlim=1 packaging\ocbot.iss    # 独立版 OCBot-Standalone-Setup-0.1.0.exe
 ```
 
 卸载时会按端口 17832 找到并结束引擎，插件形态的 17831 不受影响。
@@ -108,5 +117,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\smoke.ps1 -Payload d
 
 - Edge 是 Windows 自带的；没有做 Chromium 自带。
 - 程序没有托盘图标，窗口关闭后引擎按空闲退出。
-- 自动更新尚未实现（先手动替换 `OCBot.exe` / `ocbot-engine.exe` 后重装）。
+- 单文件 exe 首次运行会解压内嵌引擎/UI 到 `%APPDATA%\OCBot\app\<version>`，只解压一次。
+- 更新：启动器后台检查/下载/校验暂存，关于页可检查更新与配置更新源，`apply-update.ps1` 应用。
 - 完整版与精简版可以装在同一台机器上，但共用端口 17832，不要同时启动。

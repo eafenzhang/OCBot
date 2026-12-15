@@ -13,15 +13,261 @@
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 // 17832: the Rune plugin keeps 17831, so both distributions can run side by side.
 const PORT: u16 = 17832;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const READY_TIMEOUT: Duration = Duration::from_secs(20);
+// A first run without a runtime may need to download ~230 MB; the online install is
+// allowed to take a while, and the splash page keeps the user informed meanwhile.
+const READY_TIMEOUT: Duration = Duration::from_secs(1800);
+
+// Empty in normal builds; filled by build.rs when the embed feature is on.
+static EMBEDDED_ENGINE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/engine.bin"));
+static EMBEDDED_UI: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ui.zip"));
+
+const SPLASH_HTML: &str = r#"<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>OC Bot</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0f1115;color:#d7dae0;font:15px/1.6 -apple-system,"Segoe UI",system-ui,sans-serif}
+  .card{width:min(560px,86vw);padding:28px 32px;border:1px solid rgba(128,128,128,.28);border-radius:14px;background:#171a21;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+  h1{margin:0 0 14px;font-size:20px;font-weight:600;letter-spacing:.2px}
+  #s{font-size:14px;opacity:.92;min-height:22px}
+  #bar{height:6px;margin:14px 0 10px;background:rgba(128,128,128,.22);border-radius:999px;overflow:hidden}
+  #fill{height:100%;width:0;background:linear-gradient(90deg,#4f7cff,#7aa2ff);transition:width .25s}
+  #p{margin:0;font-size:12px;opacity:.65;white-space:pre-wrap}
+  .hint{margin-top:14px;font-size:12px;opacity:.5}
+</style></head>
+<body><div class="card">
+  <h1>OC Bot</h1>
+  <div id="s">正在检测本机运行时…</div>
+  <div id="bar"><div id="fill"></div></div>
+  <pre id="p"></pre>
+  <div class="hint">检测本机已安装的 OpenCode 运行时；未安装时会自动在线下载并安装。</div>
+</div>
+<script>
+const s = document.getElementById('s');
+const p = document.getElementById('p');
+const fill = document.getElementById('fill');
+function show(status, detail) {
+  s.textContent = status;
+  p.textContent = detail || '';
+  if (!p.textContent) p.style.display = 'none'; else p.style.display = '';
+}
+async function tick() {
+  try {
+    const r = await fetch('/__ocbot_status', { cache: 'no-store' });
+    if (!r.ok) throw new Error('splash gone');
+    const j = await r.json();
+    if (j.state === 'downloading') {
+      const total = Number(j.total) || 0;
+      const got = Number(j.received) || 0;
+      const pct = total > 0 ? Math.min(100, Math.max(0, Math.round((got / total) * 100))) : 0;
+      fill.style.width = (total > 0 ? pct : 12) + '%';
+      show('正在下载运行时…', total > 0
+        ? pct + '%  ·  ' + (got / 1048576).toFixed(1) + ' / ' + (total / 1048576).toFixed(1) + ' MB'
+        : '已下载 ' + (got / 1048576).toFixed(1) + ' MB');
+    } else if (j.state === 'extracting') {
+      fill.style.width = '92%';
+      show('正在安装运行时…', '');
+    } else if (j.state === 'error') {
+      fill.style.width = '100%';
+      show('运行时安装失败', (j.message || '请检查网络后重试') + '\n可以重新打开 OC Bot 再试一次；日志在 %APPDATA%\\OCBot。');
+    } else if (j.state === 'detected' || j.state === 'ready' || j.state === 'installed') {
+      fill.style.width = '100%';
+      show(j.state === 'detected' ? '已检测到本机运行时，正在启动…' : '运行时已就绪，正在启动…', '');
+    } else {
+      show(j.message || '正在检测本机运行时…', '');
+    }
+  } catch (_) {
+    // The splash port was handed to the engine. Poll healthz until it is ready.
+    try {
+      const r = await fetch('/healthz', { cache: 'no-store' });
+      const j = await r.json();
+      if (j && j.opencode) { show('已就绪，正在打开窗口…', ''); fill.style.width = '100%'; setTimeout(() => location.reload(), 350); return; }
+      if (j && j.runtime && j.runtime.state === 'error') {
+        show('运行时安装失败', (j.runtime.message || '请检查网络后重试') + '\n日志：%APPDATA%\\OCBot');
+      } else {
+        show('正在启动 OpenCode 运行时…', '');
+      }
+    } catch (__) {
+      show('正在启动…', '');
+    }
+  }
+  setTimeout(tick, 750);
+}
+tick();
+</script></body></html>"#;
+
+// A single-file build carries its engine and UI inside this exe. Unpack them once per
+// version under <APPDATA>\OCBot\app\<version> and return the paths to use.
+fn materialize_embedded(data_dir: &PathBuf) -> Option<(PathBuf, PathBuf)> {
+  if EMBEDDED_ENGINE.is_empty() || EMBEDDED_UI.is_empty() { return None; }
+  let app_dir = data_dir.join("app").join(VERSION);
+  let engine = app_dir.join("ocbot-engine.exe");
+  let resources = app_dir.join("resources");
+  let ui_dir = resources.join("ui");
+  let marker = app_dir.join("ready");
+  if marker.is_file() && engine.is_file() && ui_dir.join("index.html").is_file() {
+    return Some((engine, ui_dir));
+  }
+  log_line("unpacking embedded engine and UI");
+  if let Err(error) = std::fs::create_dir_all(&resources) {
+    log_line(&format!("cannot create {}: {error}", resources.display()));
+    return None;
+  }
+  let tmp_engine = app_dir.join("ocbot-engine.exe.tmp");
+  if let Err(error) = std::fs::write(&tmp_engine, EMBEDDED_ENGINE) {
+    log_line(&format!("cannot write embedded engine: {error}"));
+    return None;
+  }
+  if let Err(error) = std::fs::rename(&tmp_engine, &engine) {
+    log_line(&format!("cannot place embedded engine: {error}"));
+    return None;
+  }
+  let zip = app_dir.join("ui.zip");
+  if let Err(error) = std::fs::write(&zip, EMBEDDED_UI) {
+    log_line(&format!("cannot write embedded UI: {error}"));
+    return None;
+  }
+  if ui_dir.exists() {
+    let _ = std::fs::remove_dir_all(&ui_dir);
+  }
+  let _ = std::fs::create_dir_all(&ui_dir);
+  let ok = Command::new("tar.exe")
+    .args(["-xf", &zip.to_string_lossy(), "-C", &ui_dir.to_string_lossy()])
+    .stdout(Stdio::null())
+    .stderr(Stdio::null())
+    .status()
+    .map(|status| status.success())
+    .unwrap_or(false);
+  let extracted = ok && ui_dir.join("index.html").is_file();
+  if !extracted {
+    let script = format!(
+      "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
+      zip.display().to_string().replace('\'', "''"),
+      ui_dir.display().to_string().replace('\'', "''"),
+    );
+    let _ = Command::new("powershell.exe")
+      .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &script])
+      .stdout(Stdio::null())
+      .stderr(Stdio::null())
+      .status();
+  }
+  let _ = std::fs::remove_file(&zip);
+  if !ui_dir.join("index.html").is_file() {
+    log_line("embedded UI did not extract");
+    return None;
+  }
+  let _ = std::fs::write(&marker, VERSION);
+  Some((engine, ui_dir))
+}
+
+fn runtime_installed(data_dir: &PathBuf) -> bool {
+  if let Some(value) = std::env::var_os("OCBOT_OPENCODE_BIN") {
+    if !value.is_empty() && PathBuf::from(&value).is_file() { return true; }
+  }
+  let dir = exe_dir();
+  let mut candidates = vec![
+    dir.join("opencode-cli.exe"),
+    dir.join("resources").join("opencode").join("opencode-cli.exe"),
+    data_dir.join("runtime").join("opencode-cli.exe"),
+  ];
+  if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+    let root = PathBuf::from(local);
+    candidates.push(root.join("Programs").join("OpenCode Rune").join("opencode-cli.exe"));
+    candidates.push(root.join("Programs").join("opencode").join("opencode-cli.exe"));
+    candidates.push(root.join("Programs").join("opencode").join("opencode.exe"));
+    candidates.push(root.join("opencode").join("opencode-cli.exe"));
+    candidates.push(root.join("opencode").join("opencode.exe"));
+  }
+  if let Some(appdata) = std::env::var_os("APPDATA") {
+    let cli = PathBuf::from(appdata).join("rune-opencode").join("cli");
+    if let Ok(entries) = std::fs::read_dir(&cli) {
+      for entry in entries.flatten() {
+        candidates.push(entry.path().join("opencode-cli.exe"));
+      }
+    }
+  }
+  if let Some(home) = std::env::var_os("USERPROFILE") {
+    let root = PathBuf::from(home);
+    candidates.push(root.join(".opencode").join("bin").join("opencode.exe"));
+    candidates.push(root.join(".opencode").join("bin").join("opencode"));
+  }
+  if candidates.iter().any(|path| path.is_file()) { return true; }
+  let path_value = std::env::var_os("PATH").or_else(|| std::env::var_os("Path"));
+  if let Some(path_value) = path_value {
+    for dir in std::env::split_paths(&path_value) {
+      for name in ["opencode-cli.exe", "opencode.exe", "opencode-cli", "opencode"] {
+        if dir.join(name).is_file() { return true; }
+      }
+    }
+  }
+  false
+}
+
+fn read_runtime_status(data_dir: &PathBuf) -> String {
+  std::fs::read_to_string(data_dir.join("runtime-status.json"))
+    .ok()
+    .filter(|text| text.trim_start().starts_with('{'))
+    .unwrap_or_else(|| "{\"state\":\"detecting\",\"message\":\"正在检测本机运行时…\"}".to_string())
+}
+
+fn http_reply(stream: &mut TcpStream, status: &str, content_type: &str, body: &[u8]) {
+  let head = format!(
+    "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+    body.len()
+  );
+  let _ = stream.write_all(head.as_bytes());
+  let _ = stream.write_all(body);
+  let _ = stream.flush();
+}
+
+fn start_splash(
+  data_dir: PathBuf,
+  port: u16,
+) -> Option<(Arc<AtomicBool>, Arc<AtomicUsize>, std::thread::JoinHandle<()>)> {
+  let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).ok()?;
+  listener.set_nonblocking(true).ok()?;
+  let stop = Arc::new(AtomicBool::new(false));
+  let hits = Arc::new(AtomicUsize::new(0));
+  let stop_thread = Arc::clone(&stop);
+  let hits_thread = Arc::clone(&hits);
+  let handle = std::thread::spawn(move || {
+    let mut buffer = [0u8; 4096];
+    while !stop_thread.load(Ordering::Relaxed) {
+      match listener.accept() {
+        Ok((mut stream, _)) => {
+          let _ = stream.set_read_timeout(Some(Duration::from_millis(300)));
+          let read = stream.read(&mut buffer).unwrap_or(0);
+          let request = String::from_utf8_lossy(&buffer[..read]);
+          let path = request.lines().next()
+            .and_then(|line| line.split_whitespace().nth(1))
+            .unwrap_or("/");
+          hits_thread.fetch_add(1, Ordering::Relaxed);
+          if path.starts_with("/__ocbot_status") || path.starts_with("/healthz") {
+            let body = read_runtime_status(&data_dir);
+            http_reply(&mut stream, "200 OK", "application/json; charset=utf-8", body.as_bytes());
+          } else {
+            http_reply(&mut stream, "200 OK", "text/html; charset=utf-8", SPLASH_HTML.as_bytes());
+          }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+          std::thread::sleep(Duration::from_millis(20));
+        }
+        Err(_) => std::thread::sleep(Duration::from_millis(50)),
+      }
+    }
+  });
+  Some((stop, hits, handle))
+}
 
 // A tiny JSON reader: the manifest has three flat string fields, and pulling in a
 // parser for that would be more code than this.
@@ -143,11 +389,15 @@ fn port_open(port: u16) -> bool {
     TcpStream::connect_timeout(&addr, Duration::from_millis(250)).is_ok()
 }
 
-fn wait_for_port(port: u16, timeout: Duration) -> bool {
+fn wait_for_ready(port: u16, timeout: Duration, child: &mut Child) -> bool {
     let start = Instant::now();
     while start.elapsed() < timeout {
         if port_open(port) {
             return true;
+        }
+        if let Ok(Some(status)) = child.try_wait() {
+            log_line(&format!("engine exited before opening its port: {status}"));
+            return false;
         }
         std::thread::sleep(Duration::from_millis(200));
     }
@@ -176,7 +426,7 @@ fn previous_port(data_dir: &PathBuf) -> Option<u16> {
         .and_then(|text| text.trim().parse::<u16>().ok())
 }
 
-fn start_engine(engine: &PathBuf, data_dir: &PathBuf, ui_dir: &PathBuf, port: u16) -> std::io::Result<()> {
+fn start_engine(engine: &PathBuf, data_dir: &PathBuf, ui_dir: &PathBuf, port: u16) -> std::io::Result<Child> {
     let mut command = Command::new(engine);
     command
         .env("OCBOT_HOST", "127.0.0.1")
@@ -199,7 +449,7 @@ fn start_engine(engine: &PathBuf, data_dir: &PathBuf, ui_dir: &PathBuf, port: u1
         command.creation_flags(0x0800_0000 | 0x0000_0008);
     }
 
-    command.spawn().map(|_| ())
+    command.spawn()
 }
 
 fn find_edge() -> Option<PathBuf> {
@@ -270,18 +520,23 @@ fn main() {
         return;
     }
 
-    let engine = first_existing(&[
-        dir.join("ocbot-engine.exe"),
-        dir.join("resources").join("ocbot-engine.exe"),
-    ])
+    let embedded = materialize_embedded(&data_dir);
+    let engine = embedded.as_ref().map(|(engine, _)| engine.clone()).or_else(|| {
+        first_existing(&[
+            dir.join("ocbot-engine.exe"),
+            dir.join("resources").join("ocbot-engine.exe"),
+        ])
+    })
     .or_else(|| {
         // Development fallback: the repo's engine entry next to this binary.
         Some(dir.join("ocbot-engine.exe"))
     });
 
-    let ui_dir = first_existing(&[dir.join("resources").join("ui").join("index.html"), dir.join("ui").join("index.html")])
-        .and_then(|path| path.parent().map(PathBuf::from))
-        .unwrap_or_else(|| dir.join("resources").join("ui"));
+    let ui_dir = embedded.as_ref().map(|(_, ui)| ui.clone()).unwrap_or_else(|| {
+        first_existing(&[dir.join("resources").join("ui").join("index.html"), dir.join("ui").join("index.html")])
+            .and_then(|path| path.parent().map(PathBuf::from))
+            .unwrap_or_else(|| dir.join("resources").join("ui"))
+    });
 
     let Some(engine) = engine else {
         log_line("ocbot-engine.exe not found");
@@ -294,18 +549,40 @@ fn main() {
 
     let port = pick_port();
     save_port(&data_dir, port);
-    log_line(&format!("starting {} with ui {} on port {port}", engine.display(), ui_dir.display()));
-    if let Err(error) = start_engine(&engine, &data_dir, &ui_dir, port) {
-        log_line(&format!("engine spawn failed: {error}"));
-        return;
+
+    // First run on a machine without a runtime: show a splash window while the engine
+    // downloads and installs opencode, then hand the same port to the engine.
+    let mut splash_opened = false;
+    if !headless && !runtime_installed(&data_dir) {
+        log_line("runtime missing; showing install splash");
+        if let Some((stop, hits, handle)) = start_splash(data_dir.clone(), port) {
+            open_window(port);
+            let start = Instant::now();
+            while hits.load(Ordering::Relaxed) == 0 && start.elapsed() < Duration::from_secs(5) {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            splash_opened = hits.load(Ordering::Relaxed) > 0;
+            stop.store(true, Ordering::Relaxed);
+            let _ = handle.join();
+            log_line(if splash_opened { "splash shown; handing port to engine" } else { "splash did not load; starting engine directly" });
+        }
     }
 
-    if !wait_for_port(port, READY_TIMEOUT) {
+    log_line(&format!("starting {} with ui {} on port {port}", engine.display(), ui_dir.display()));
+    let mut child = match start_engine(&engine, &data_dir, &ui_dir, port) {
+        Ok(child) => child,
+        Err(error) => {
+            log_line(&format!("engine spawn failed: {error}"));
+            return;
+        }
+    };
+
+    if !wait_for_ready(port, READY_TIMEOUT, &mut child) {
         log_line("engine did not open its port in time");
         return;
     }
 
     log_line(if headless { "engine ready; window skipped" } else { "engine ready; opening window" });
-    if !headless { open_window(port); }
+    if !headless && !splash_opened { open_window(port); }
     check_update(data_dir);
 }

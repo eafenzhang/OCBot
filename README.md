@@ -2,7 +2,7 @@
 
 OC Bot 是一个桌面端 AI 团队工作台：**Rune 原生壳 + opencode 服务 + DS Bot 前端**。
 
-本仓库目前只包含架构方案与仓库骨架，**没有业务实现**。所有 `TODO` 标记都是刻意保留的实现入口。
+当前已实现 DS Bot 0.4.12 界面 + opencode 兼容引擎，提供 Rune 插件与独立 Windows 程序（含单文件 exe、运行时自动识别与在线安装）。
 
 ## 组合方式
 
@@ -52,9 +52,10 @@ pwsh scripts/fetch-third-party.ps1   # 拉取 DS-Bot 与 opencode-rune 源码到
 pwsh scripts/bootstrap.ps1           # 检查工具链并安装依赖
 pwsh scripts/dev.ps1                 # 启动引擎（UI 构建产物存在时一并托管）
 pwsh scripts/install-plugin.ps1      # 可选：装进已安装的 OpenCode (Rune)
-powershell -ExecutionPolicy Bypass -File scripts\package.ps1          # 独立程序（完整版，143 MB 安装包）
-powershell -ExecutionPolicy Bypass -File scripts\package.ps1 -Slim    # 精简版（28 MB，复用本机 opencode）
-powershell -ExecutionPolicy Bypass -File scripts\smoke.ps1             # 打包后冒烟检查
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1             # 完整版（内含 opencode CLI）
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1 -Slim       # 独立版（自动识别/在线安装运行时）
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1 -Embedded   # 单文件 exe（引擎+UI 内嵌）
+powershell -ExecutionPolicy Bypass -File scripts\smoke.ps1              # 打包后冒烟检查
 cargo build -p ocbot-engine-host -p ocbot-surface -p ocbot-shell
 ```
 
@@ -73,4 +74,4 @@ cargo build -p ocbot-engine-host -p ocbot-surface -p ocbot-shell
 
 ## 状态
 
-骨架阶段。**不要**在本阶段实现业务逻辑或运行全量构建。
+已交付能力、验收记录和剩余项见 [docs/status.md](docs/status.md) 与 [docs/gaps.md](docs/gaps.md)。

@@ -21,6 +21,8 @@ import { createAutostart } from '../domain/autostart.mjs'
 import { createApprovals } from '../domain/approvals.mjs'
 import { createForms } from '../domain/forms.mjs'
 import { createTeam } from '../domain/team.mjs'
+import { createBackgrounds } from '../domain/backgrounds.mjs'
+import { readRuntimeStatus } from '../domain/runtime.mjs'
 import { fail, sendJson, sendText } from './envelope.mjs'
 
 const BODY_LIMIT = 1 * 1024 * 1024
@@ -40,6 +42,7 @@ export function startServer(config, { log }) {
   const history = createHistory({ opencode })
   const staged = createStaged({ dataDir: config.dataDir, log })
   const workspace = createWorkspace({ team, log })
+  const backgrounds = createBackgrounds({ dataDir: config.dataDir, log })
   const terminals = createTerminals({ log, workspace })
   const usage = createUsage({ dataDir: config.dataDir, opencode, log })
   const autostart = createAutostart({ log })
@@ -79,8 +82,8 @@ export function startServer(config, { log }) {
     log('warn', 'model catalog stayed empty')
   }
 
-  const handlers = createHandlers({ team, opencode, catalog, approvals, forms, history, staged, workspace, rooms, update, terminals, usage, autostart, log, feed })
-  const ctx = { config, log, feed, opencode, hub, catalog, team, approvals, forms, history, staged, workspace, rooms, update, terminals, usage, autostart, handlers }
+  const handlers = createHandlers({ config, team, opencode, catalog, approvals, forms, history, staged, workspace, backgrounds, rooms, update, terminals, usage, autostart, log, feed })
+  const ctx = { config, log, feed, opencode, hub, catalog, team, approvals, forms, history, staged, workspace, backgrounds, rooms, update, terminals, usage, autostart, handlers }
 
   // Liveness for the idle exit: requests keep the engine alive, and open SSE streams
   // (a visible window) keep it alive even when it is otherwise quiet.
@@ -132,7 +135,8 @@ export function startServer(config, { log }) {
 
     if (path === '/healthz') {
       const opencode = await probeOpencode(config)
-      return sendJson(res, { ok: true, opencode, engine: true, boot: feed.boot })
+      const runtime = readRuntimeStatus(config.dataDir)
+      return sendJson(res, { ok: true, opencode, engine: true, boot: feed.boot, ...(runtime === undefined ? {} : { runtime }) })
     }
 
     // One-shot token: exchange for a cookie, then drop it from the address bar.

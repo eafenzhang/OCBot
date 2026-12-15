@@ -44,6 +44,18 @@ const bridge = {
   copyImage: (base64, mime) => call('/internal/image/copy', { base64, mime }).then((r) => r.value),
   saveImage: (base64, name) => call('/internal/image/save', { base64, name }).then((r) => r.value),
 
+  // Settings → General asks where data lives; this host does not move data from the
+  // window, so the path is shown read-only.
+  dataLocation: async () => {
+    try {
+      const answer = await call('/api/bot', { endpoint: 'folders', payload: {} })
+      const value = answer?.value ?? {}
+      return { path: String(value.data ?? ''), fixed: true }
+    } catch {
+      return { path: '', fixed: true }
+    }
+  },
+
   // Bot browser panel and computer use are out of scope; their absence makes the UI
   // hide the entry points instead of showing a broken panel.
 }
@@ -68,6 +80,98 @@ try {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true })
   else start()
 } catch { /* title is cosmetic */ }
+// A compact toolbar in the chat header for the window's own drawers and actions.
+// The buttons live beside the conversation's title pill instead of floating over the
+// transcript, so they never cover messages or stack down the right edge.
+try {
+  const buttons = new Map()
+  let bar = null
+  const ensure = () => {
+    const head = document.querySelector('.bt-head') || document.querySelector('.dsb-head')
+    if (!head) return null
+    const existing = [...head.children].find((child) => child.hasAttribute && child.hasAttribute('data-ocbot-toolbar'))
+    if (existing) bar = existing
+    else {
+      bar = document.createElement('div')
+      bar.setAttribute('data-ocbot-toolbar', '')
+      bar.style.cssText = 'margin-left:auto;display:flex;align-items:center;gap:3px;flex-wrap:nowrap;flex:none;padding:0 8px 0 6px'
+      head.append(bar)
+    }
+    for (const button of buttons.values()) if (!bar.contains(button)) bar.append(button)
+    return bar
+  }
+  const add = (id, glyph, label, onclick) => {
+    if (buttons.has(id)) return buttons.get(id)
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = glyph
+    button.title = label
+    button.setAttribute('aria-label', label)
+    button.setAttribute('data-ocbot-tool', id)
+    button.style.cssText = [
+      'height:26px', 'min-width:26px', 'padding:0 5px', 'border-radius:13px',
+      'border:1px solid rgba(128,128,128,.28)', 'background:transparent', 'color:inherit',
+      'cursor:pointer', 'font:12px/1 ui-monospace,monospace', 'display:inline-flex',
+      'align-items:center', 'justify-content:center', 'flex:none',
+    ].join(';')
+    button.addEventListener('click', onclick)
+    buttons.set(id, button)
+    ensure()
+    return button
+  }
+  globalThis.__ocbotToolbar = { add, ensure }
+  if (typeof setInterval === 'function') setInterval(() => { if (buttons.size > 0) ensure() }, 1200)
+} catch { /* toolbar is optional */ }
+// Upstream menus still offer a few surfaces this host does not serve. Hide those
+// entries instead of letting the click fail with "not implemented": Classic Agent
+// mode, the removed Usage/Plugins pages, the login item, and composer Scheduled task.
+try {
+  const deadItem = (text) => {
+    const clean = String(text ?? '').replace(/\s+/g, ' ').trim()
+    return /^(经典 Agent 模式|Classic Agent mode|用量|Usage|登录 OC Bot|Sign in( to OC Bot)?|插件|Plugins)$/i.test(clean)
+  }
+  const hideOne = (el) => {
+    if (!(el instanceof Element)) return
+    const label = (el.getAttribute('aria-label') || el.innerText || '').trim()
+    if (!label) return
+    if (el.getAttribute('role') === 'menuitem') {
+      if (deadItem(label) || /^(定时任务|Scheduled task)$/i.test(label)) el.style.display = 'none'
+      return
+    }
+    if (el.tagName === 'BUTTON' && /^(插件|Plugins)$/i.test(label)) el.style.display = 'none'
+  }
+  const sweep = (root = document) => {
+    for (const el of root.querySelectorAll('[role="menuitem"], button')) hideOne(el)
+  }
+  // Cards in the Bot settings dialog whose host surface this build removed.
+  const deadCardTitle = /^(Code mode|Privacy|Connectors|Computer use|Capabilities|Scheduled tasks|Memory|Mode|模式|代码模式|隐私|连接器|操控|电脑操控|定时任务|记忆|能力)$/i
+  const hideDeadCards = (root = document) => {
+    for (const card of root.querySelectorAll('.bt-bs > *, .bt-set-card, .bt-set-section, .bt-settings-page section')) {
+      const title = card.querySelector(':scope > .bt-set-title, :scope > h1, :scope > h2, :scope > h3, :scope > .bt-card-title')
+      if (title && deadCardTitle.test((title.textContent || '').trim())) card.style.display = 'none'
+    }
+  }
+  const start = () => {
+    sweep()
+    hideDeadCards()
+    if (typeof MutationObserver !== 'function') return
+    new MutationObserver((mutations) => {
+      let touched = false
+      for (const mutation of mutations) {
+        if (mutation.addedNodes.length > 0) touched = true
+        for (const node of mutation.addedNodes) {
+          if (!(node instanceof Element)) continue
+          hideOne(node)
+          if (node.querySelectorAll) sweep(node)
+        }
+        if (mutation.type === 'characterData') hideOne(mutation.target.parentElement)
+      }
+      if (touched) hideDeadCards()
+    }).observe(document.body, { childList: true, subtree: true, characterData: true })
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true })
+  else start()
+} catch { /* menu cleanup is optional */ }
 // Settings → About gets a small update row. DS Bot's own update UI is bound to a host
 // this build does not have, but the engine can read the release manifest, so the check
 // is wired here instead of being invisible.
@@ -375,19 +479,7 @@ try {
   }
 
   function buildToggle() {
-    const button = document.createElement('button')
-    button.type = 'button'
-    button.textContent = '>_'
-    button.title = text.toggle
-    button.setAttribute('aria-label', text.toggle)
-    button.style.cssText = [
-      'position:fixed', 'right:16px', 'bottom:84px', 'z-index:2147483000',
-      'width:36px', 'height:36px', 'border-radius:18px', 'border:1px solid rgba(128,128,128,.35)',
-      'background:#1a1d24', 'color:#d7dae0', 'cursor:pointer', 'font:12px ui-monospace,monospace',
-    ].join(';')
-    button.onclick = () => setOpen(!state.open)
-    document.body.append(button)
-    return button
+    return globalThis.__ocbotToolbar.add('terminal', '>_', text.toggle, () => setOpen(!state.open))
   }
 
   function setOpen(next) {
@@ -972,6 +1064,10 @@ try {
   let list = null
   let pre = null
   let toggle = null
+  let branchLabel = null
+  let worktreeSelect = null
+  let worktreeProject = null
+  let switchingWorktree = false
   let files = []
   let selected = 0
 
@@ -1041,18 +1137,73 @@ try {
     return last?.getAttribute('data-bt-message-session') ?? ''
   }
 
+  const callBot = async (endpoint, payload = {}) => {
+    const response = await fetch('/api/bot', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ endpoint, payload }),
+    })
+    return response.json()
+  }
+
+  let toastEl = null
+  let toastTimer = null
+  const showToast = (message) => {
+    if (!toastEl) {
+      toastEl = document.createElement('div')
+      toastEl.style.cssText = 'position:fixed;right:64px;bottom:100px;z-index:2147483001;background:#1a1d24;color:#d7dae0;border:1px solid rgba(128,128,128,.35);border-radius:8px;padding:6px 10px;font:12px/1.4 -apple-system,system-ui,sans-serif'
+      document.body.append(toastEl)
+    }
+    toastEl.textContent = message
+    toastEl.style.display = 'block'
+    if (toastTimer) clearTimeout(toastTimer)
+    toastTimer = setTimeout(() => { if (toastEl) toastEl.style.display = 'none' }, 2400)
+  }
+
+  async function loadWorktrees(currentDir, projectID) {
+    if (!worktreeSelect) return
+    worktreeProject = projectID ?? worktreeProject
+    let rows = []
+    try {
+      const answer = await callBot('worktree-list', { sessionId: currentSession() })
+      if (answer?.ok === true) {
+        rows = answer.value.worktrees ?? []
+        worktreeProject = answer.value.projectID ?? worktreeProject
+      }
+    } catch { /* keep the header minimal */ }
+    const dirs = []
+    if (currentDir) dirs.push(currentDir)
+    for (const row of rows) if (row?.directory && !dirs.includes(row.directory)) dirs.push(row.directory)
+    worktreeSelect.replaceChildren()
+    for (const dir of dirs) {
+      const option = document.createElement('option')
+      option.value = dir
+      option.textContent = dir === currentDir ? dir.split(/[\\/]/).pop() + ' (当前)' : dir.split(/[\\/]/).pop()
+      option.title = dir
+      worktreeSelect.append(option)
+    }
+    worktreeSelect.value = currentDir ?? ''
+    worktreeSelect.style.display = dirs.length > 1 ? '' : 'none'
+  }
+
   async function load() {
     if (!list) return
     list.textContent = text.loading
     try {
-      const response = await fetch('/api/bot', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({ endpoint: 'session-diff', payload: { sessionId: currentSession() } }),
-      })
-      const body = await response.json()
+      const sessionId = currentSession()
+      const [body, vcs] = await Promise.all([
+        callBot('session-diff', { sessionId }),
+        callBot('vcs-info', { sessionId }),
+      ])
       files = body?.ok === true ? (body.value.files ?? []) : []
+      if (branchLabel) {
+        const value = vcs?.ok === true ? vcs.value : {}
+        branchLabel.textContent = value.branch ? '⎇ ' + value.branch : ''
+        branchLabel.title = value.directory ?? ''
+      }
+      const vcsValue = vcs?.ok === true ? vcs.value : {}
+      void loadWorktrees(vcsValue.directory, vcsValue.projectID)
       if (body?.ok !== true) {
         list.textContent = text.failed
         return
@@ -1079,6 +1230,45 @@ try {
     const title = document.createElement('span')
     title.textContent = text.title
     title.style.cssText = 'flex:1;opacity:.8'
+    branchLabel = document.createElement('span')
+    branchLabel.setAttribute('data-ocbot-branch', '')
+    branchLabel.style.cssText = 'font-size:11px;opacity:.75;white-space:nowrap'
+    worktreeSelect = document.createElement('select')
+    worktreeSelect.setAttribute('data-ocbot-worktree', '')
+    worktreeSelect.title = 'Worktree'
+    worktreeSelect.style.cssText = 'max-width:220px;background:transparent;border:1px solid rgba(128,128,128,.35);color:inherit;border-radius:6px;padding:2px 6px;font:inherit'
+    worktreeSelect.onchange = async () => {
+      if (switchingWorktree || !worktreeSelect) return
+      const directory = worktreeSelect.value
+      if (!directory) return
+      switchingWorktree = true
+      try {
+        const answer = await callBot('worktree-switch', { sessionId: currentSession(), directory })
+        if (answer?.ok === true) {
+          showToast('已切换工作区')
+          await load()
+        } else {
+          showToast(answer?.error?.message ?? '切换失败')
+        }
+      } catch { showToast('切换失败') }
+      switchingWorktree = false
+    }
+    const addWorktree = document.createElement('button')
+    addWorktree.type = 'button'
+    addWorktree.textContent = '+'
+    addWorktree.title = '新建 worktree'
+    addWorktree.style.cssText = 'background:transparent;border:1px solid rgba(128,128,128,.35);color:inherit;border-radius:6px;padding:0 7px;cursor:pointer'
+    addWorktree.onclick = async () => {
+      const name = typeof window.prompt === 'function' ? window.prompt('Worktree 名称 / 分支名') : ''
+      if (!name || name.trim() === '') return
+      try {
+        const answer = await callBot('worktree-create', { sessionId: currentSession(), name: name.trim(), branch: name.trim() })
+        if (answer?.ok === true) {
+          showToast('已创建 worktree')
+          await load()
+        } else showToast(answer?.error?.message ?? '创建失败')
+      } catch { showToast('创建失败') }
+    }
     const refresh = document.createElement('button')
     refresh.type = 'button'
     refresh.textContent = text.refresh
@@ -1089,7 +1279,7 @@ try {
     close.textContent = '×'
     close.style.cssText = 'background:transparent;border:0;color:inherit;font-size:16px;cursor:pointer;padding:0 4px'
     close.onclick = () => setOpen(false)
-    head.append(title, refresh, close)
+    head.append(title, branchLabel, worktreeSelect, addWorktree, refresh, close)
 
     const body = document.createElement('div')
     body.style.cssText = 'display:flex;height:calc(38vh - 34px)'
@@ -1108,8 +1298,7 @@ try {
   function setOpen(next) {
     if (next) {
       // One drawer at a time.
-      const terminal = document.querySelector('[data-ocbot-terminal]')
-      if (terminal) terminal.style.display = 'none'
+      for (const other of document.querySelectorAll('[data-ocbot-terminal],[data-ocbot-commands],[data-ocbot-automations]')) other.style.display = 'none'
     }
     if (!panel) panel = build()
     panel.style.display = next ? 'block' : 'none'
@@ -1117,22 +1306,10 @@ try {
   }
 
   function buildToggle() {
-    const button = document.createElement('button')
-    button.type = 'button'
-    button.textContent = '±'
-    button.title = text.title
-    button.setAttribute('aria-label', text.title)
-    button.style.cssText = [
-      'position:fixed', 'right:16px', 'bottom:128px', 'z-index:2147483000',
-      'width:36px', 'height:36px', 'border-radius:18px', 'border:1px solid rgba(128,128,128,.35)',
-      'background:#1a1d24', 'color:#d7dae0', 'cursor:pointer', 'font:12px ui-monospace,monospace',
-    ].join(';')
-    button.onclick = () => {
+    return globalThis.__ocbotToolbar.add('changes', '±', text.title, () => {
       const open = panel !== null && panel.style.display !== 'none'
       setOpen(!open)
-    }
-    document.body.append(button)
-    return button
+    })
   }
 
   const start = () => {
@@ -1187,26 +1364,14 @@ try {
     return response.json()
   }
 
-  const button = (glyph, label, bottom) => {
-    const el = document.createElement('button')
-    el.type = 'button'
-    el.textContent = glyph
-    el.title = label
-    el.setAttribute('aria-label', label)
-    el.style.cssText = [
-      'position:fixed', 'right:16px', 'bottom:' + bottom + 'px', 'z-index:2147483000',
-      'width:36px', 'height:36px', 'border-radius:18px', 'border:1px solid rgba(128,128,128,.35)',
-      'background:#1a1d24', 'color:#d7dae0', 'cursor:pointer', 'font:15px ui-monospace,monospace',
-    ].join(';')
-    document.body.append(el)
-    return el
-  }
+  const button = (id, glyph, label) => globalThis.__ocbotToolbar.add(id, glyph, label, () => {})
+
 
   const start = () => {
     if (document.querySelector('[data-ocbot-revert]')) return
-    const revert = button('↺', labels.revert, 172)
+    const revert = button('revert', '↺', labels.revert)
     revert.setAttribute('data-ocbot-revert', '')
-    const compact = button('⤵', labels.compact, 216)
+    const compact = button('compact', '⤵', labels.compact)
     compact.setAttribute('data-ocbot-compact', '')
 
     let armed = false
@@ -1418,22 +1583,11 @@ try {
   }
 
   const start = () => {
-    if (document.querySelector('[data-ocbot-commands]')) return
-    const toggle = document.createElement('button')
-    toggle.type = 'button'
-    toggle.textContent = '⌘'
-    toggle.title = text.title
-    toggle.setAttribute('aria-label', text.title)
-    toggle.style.cssText = [
-      'position:fixed', 'right:16px', 'bottom:260px', 'z-index:2147483000',
-      'width:36px', 'height:36px', 'border-radius:18px', 'border:1px solid rgba(128,128,128,.35)',
-      'background:#1a1d24', 'color:#d7dae0', 'cursor:pointer', 'font:13px ui-monospace,monospace',
-    ].join(';')
-    toggle.onclick = () => {
+    const toggle = globalThis.__ocbotToolbar.add('commands', '⌘', text.title, () => {
       const open = panel !== null && panel.style.display !== 'none'
       setOpen(!open)
-    }
-    document.body.append(toggle)
+    })
+    toggle.setAttribute('data-ocbot-commands-toggle', '')
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true })
   else start()
@@ -1467,6 +1621,7 @@ try {
   async function load() {
     if (!line || loaded) return
     loaded = true
+    const target = line
     try {
       const [limits, skills, mcp] = await Promise.all([
         call('usage-limits'),
@@ -1482,11 +1637,11 @@ try {
         parts.push(text.quota + ' ' + text.month + ' ' + pct(go.monthly) + ' · ' + text.week + ' ' + pct(go.weekly) + ' · ' + text.rolling + ' ' + pct(go.rolling))
       }
       parts.push(text.skills + ' ' + skillCount, text.mcp + ' ' + mcpCount)
-      line.textContent = parts.join(' · ')
+      target.textContent = parts.join(' · ')
       const hot = go && [go.monthly, go.weekly, go.rolling].some((entry) => entry && (entry.limited || entry.percent >= 90))
-      line.style.color = hot ? '#e05561' : 'inherit'
+      target.style.color = hot ? '#e05561' : 'inherit'
     } catch {
-      line.textContent = text.failed
+      target.textContent = text.failed
     }
   }
 
@@ -1510,3 +1665,405 @@ try {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true })
   else start()
 } catch { /* extras are optional */ }
+
+// Fork: create a new Bot bound to a forked opencode session.
+try {
+  const ZH = (navigator.language || '').toLowerCase().startsWith('zh')
+  const callBot = async (endpoint, payload = {}) => {
+    const response = await fetch('/api/bot', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ endpoint, payload }),
+    })
+    return response.json()
+  }
+  const currentSession = () => {
+    const marks = document.querySelectorAll('[data-bt-message-session]')
+    const last = marks.length > 0 ? marks[marks.length - 1] : null
+    return last?.getAttribute('data-bt-message-session') ?? ''
+  }
+  let toast = null
+  const say = (message) => {
+    if (!toast) {
+      toast = document.createElement('div')
+      toast.style.cssText = 'position:fixed;right:64px;bottom:100px;z-index:2147483001;background:#1a1d24;color:#d7dae0;border:1px solid rgba(128,128,128,.35);border-radius:8px;padding:6px 10px;font:12px/1.4 -apple-system,system-ui,sans-serif'
+      document.body.append(toast)
+    }
+    toast.textContent = message
+    toast.style.display = 'block'
+    setTimeout(() => { if (toast) toast.style.display = 'none' }, 2600)
+  }
+  const start = () => {
+    const button = globalThis.__ocbotToolbar.add('fork', '⑂', ZH ? '从此处创建分支' : 'Fork this chat', async () => {
+      button.disabled = true
+      try {
+        const answer = await callBot('session-fork', { sessionId: currentSession() })
+        if (answer?.ok === true) {
+          say(ZH ? '已创建分支 Bot' : 'Forked into a new Bot')
+          setTimeout(() => location.reload(), 700)
+        } else {
+          say(answer?.error?.message ?? (ZH ? '分支失败' : 'Fork failed'))
+          button.disabled = false
+        }
+      } catch {
+        say(ZH ? '分支失败' : 'Fork failed')
+        button.disabled = false
+      }
+    })
+    button.setAttribute('data-ocbot-fork', '')
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true })
+  else start()
+} catch { /* fork button is optional */ }
+
+// Session export and import on the About page.
+try {
+  const ZH = (navigator.language || '').toLowerCase().startsWith('zh')
+  const callBot = async (endpoint, payload = {}) => {
+    const response = await fetch('/api/bot', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ endpoint, payload }),
+    })
+    return response.json()
+  }
+  const currentSession = () => {
+    const marks = document.querySelectorAll('[data-bt-message-session]')
+    const last = marks.length > 0 ? marks[marks.length - 1] : null
+    return last?.getAttribute('data-bt-message-session') ?? ''
+  }
+  let row = null
+  function buildRow() {
+    const wrap = document.createElement('div')
+    wrap.setAttribute('data-ocbot-sessions', '')
+    wrap.style.cssText = 'margin:12px 0 8px;padding:12px 14px;border:1px solid rgba(128,128,128,.28);border-radius:10px;font-size:13px'
+    const title = document.createElement('div')
+    title.textContent = ZH ? '会话备份' : 'Session backup'
+    title.style.cssText = 'color:var(--ds-text-secondary,#8a8a8a);margin-bottom:8px'
+    const line = document.createElement('div')
+    line.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap'
+    const status = document.createElement('span')
+    status.style.cssText = 'font-size:12px;opacity:.7'
+
+    const exportButton = document.createElement('button')
+    exportButton.type = 'button'
+    exportButton.className = 'bt-soft bt-soft-sm'
+    exportButton.textContent = ZH ? '导出当前对话' : 'Export this chat'
+    exportButton.onclick = async () => {
+      exportButton.disabled = true
+      status.textContent = ZH ? '导出中…' : 'Exporting…'
+      try {
+        const answer = await callBot('session-export', { sessionId: currentSession() })
+        if (answer?.ok !== true) {
+          status.textContent = answer?.error?.message ?? (ZH ? '导出失败' : 'Export failed')
+          return
+        }
+        const blob = new Blob([JSON.stringify(answer.value?.data ?? answer.value, null, 2)], { type: 'application/json' })
+        const url = URL.createObjectURL(blob)
+        const link = Object.assign(document.createElement('a'), { href: url, download: 'ocbot-session-' + Date.now() + '.json' })
+        document.body.append(link)
+        link.click()
+        link.remove()
+        setTimeout(() => URL.revokeObjectURL(url), 10_000)
+        status.textContent = ZH ? '已导出' : 'Exported'
+      } catch {
+        status.textContent = ZH ? '导出失败' : 'Export failed'
+      } finally {
+        exportButton.disabled = false
+      }
+    }
+
+    const fileInput = document.createElement('input')
+    fileInput.type = 'file'
+    fileInput.accept = 'application/json,.json'
+    fileInput.style.display = 'none'
+    fileInput.onchange = async () => {
+      const file = fileInput.files?.[0]
+      if (!file) return
+      status.textContent = ZH ? '导入中…' : 'Importing…'
+      try {
+        const text = await file.text()
+        const parsed = JSON.parse(text)
+        const answer = await callBot('session-import', { data: parsed })
+        if (answer?.ok === true) {
+          status.textContent = ZH ? '已导入，刷新窗口…' : 'Imported; reloading…'
+          setTimeout(() => location.reload(), 800)
+        } else {
+          status.textContent = answer?.error?.message ?? (ZH ? '导入失败' : 'Import failed')
+        }
+      } catch {
+        status.textContent = ZH ? '文件不是有效的会话导出' : 'Not a valid session export'
+      } finally {
+        fileInput.value = ''
+      }
+    }
+    const importButton = document.createElement('button')
+    importButton.type = 'button'
+    importButton.className = 'bt-soft bt-soft-sm'
+    importButton.textContent = ZH ? '导入会话' : 'Import session'
+    importButton.onclick = () => fileInput.click()
+
+    line.append(exportButton, importButton, status)
+    wrap.append(title, line, fileInput)
+    return wrap
+  }
+  function place() {
+    const page = document.querySelector('.bt-settings-page[data-page="about"]')
+    if (!page) { row?.remove(); row = null; return }
+    if (row && page.contains(row)) return
+    row = buildRow()
+    page.append(row)
+  }
+  const start = () => {
+    if (typeof MutationObserver !== 'function') return
+    new MutationObserver(place).observe(document.body, { childList: true, subtree: true })
+    place()
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true })
+  else start()
+} catch { /* session backup row is optional */ }
+
+// Scheduled tasks over opencode automations, in a drawer like Changes.
+try {
+  const ZH = (navigator.language || '').toLowerCase().startsWith('zh')
+  const text = {
+    title: ZH ? '定时任务' : 'Scheduled tasks',
+    name: ZH ? '名称' : 'Name',
+    prompt: ZH ? '要发送的内容' : 'Prompt to send',
+    kind: ZH ? '频率' : 'Repeat',
+    every: ZH ? '每隔' : 'Every',
+    cron: 'Cron',
+    at: ZH ? '指定时间' : 'At',
+    create: ZH ? '新建' : 'Create',
+    empty: ZH ? '还没有定时任务' : 'No scheduled tasks yet',
+    loading: ZH ? '加载中…' : 'Loading…',
+    failed: ZH ? '操作失败' : 'Failed',
+    created: ZH ? '已创建' : 'Created',
+    deleted: ZH ? '已删除' : 'Deleted',
+  }
+  const callBot = async (endpoint, payload = {}) => {
+    const response = await fetch('/api/bot', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ endpoint, payload }),
+    })
+    return response.json()
+  }
+  const currentSession = () => {
+    const marks = document.querySelectorAll('[data-bt-message-session]')
+    const last = marks.length > 0 ? marks[marks.length - 1] : null
+    return last?.getAttribute('data-bt-message-session') ?? ''
+  }
+  let panel = null
+  let list = null
+  let status = null
+  let nameInput = null
+  let promptInput = null
+  let kindSelect = null
+  let whenInput = null
+
+  const triggerText = (trigger) => {
+    if (!trigger || typeof trigger !== 'object') return ''
+    if (trigger.type === 'every') return (ZH ? '每隔 ' : 'every ') + (trigger.every ?? '')
+    if (trigger.type === 'cron') return 'cron ' + (trigger.cron ?? '')
+    if (trigger.type === 'at') return (ZH ? '在 ' : 'at ') + (trigger.at ?? '')
+    if (trigger.type === 'event') return 'event ' + (trigger.event ?? '')
+    return JSON.stringify(trigger)
+  }
+  const timeText = (ms) => {
+    if (!Number.isFinite(ms)) return ''
+    try { return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(ms) } catch { return '' }
+  }
+
+  function render(tasks) {
+    if (!list) return
+    list.replaceChildren()
+    if (tasks.length === 0) {
+      const empty = document.createElement('div')
+      empty.textContent = text.empty
+      empty.style.cssText = 'padding:10px;opacity:.6'
+      list.append(empty)
+      return
+    }
+    for (const task of tasks) {
+      const row = document.createElement('div')
+      row.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid rgba(128,128,128,.15)'
+      const copy = document.createElement('div')
+      copy.style.cssText = 'flex:1;min-width:180px'
+      const title = document.createElement('div')
+      title.textContent = task.name ?? task.id ?? ''
+      const hint = document.createElement('div')
+      hint.style.cssText = 'font-size:11px;opacity:.6;margin-top:2px'
+      const action = task.action?.type === 'prompt' ? (task.action.prompt ?? '') : (task.action?.type ?? '')
+      hint.textContent = [
+        triggerText(task.trigger),
+        task.status,
+        task.nextDueAt ? timeText(task.nextDueAt) : '',
+        task.lastOutcome ? task.lastOutcome : '',
+        action.slice(0, 80),
+      ].filter(Boolean).join(' · ')
+      title.title = action
+      copy.append(title, hint)
+      row.append(copy)
+
+      const mk = (label, endpoint, payload, confirm) => {
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.textContent = label
+        button.style.cssText = 'background:transparent;border:1px solid rgba(128,128,128,.35);color:inherit;border-radius:6px;padding:2px 7px;cursor:pointer;font-size:11px'
+        button.onclick = async () => {
+          if (confirm && button.dataset.armed !== '1') {
+            button.dataset.armed = '1'
+            button.textContent = ZH ? '确认' : 'Confirm'
+            setTimeout(() => { if (button.isConnected) { button.dataset.armed = ''; button.textContent = label } }, 3000)
+            return
+          }
+          button.disabled = true
+          try {
+            const answer = await callBot(endpoint, payload)
+            if (answer?.ok !== true) status.textContent = answer?.error?.message ?? text.failed
+            else if (endpoint === 'automation-delete') status.textContent = text.deleted
+            await load()
+          } catch { status.textContent = text.failed }
+          button.disabled = false
+        }
+        return button
+      }
+      if (task.status === 'paused') row.append(mk(ZH ? '恢复' : 'Resume', 'automation-action', { id: task.id, action: 'resume' }))
+      else if (task.status === 'active') row.append(mk(ZH ? '暂停' : 'Pause', 'automation-action', { id: task.id, action: 'pause' }))
+      if (task.status !== 'done') row.append(mk(ZH ? '立即运行' : 'Run', 'automation-action', { id: task.id, action: 'run' }))
+      row.append(mk(ZH ? '删除' : 'Delete', 'automation-delete', { id: task.id }, true))
+      list.append(row)
+    }
+  }
+
+  async function load() {
+    if (!list) return
+    const emptyTask = list.querySelector('[data-ocbot-automation-loading]')
+    if (emptyTask) emptyTask.textContent = text.loading
+    try {
+      const answer = await callBot('automation-list', { sessionId: currentSession() })
+      if (answer?.ok !== true) { status.textContent = answer?.error?.message ?? text.failed; return }
+      render(answer.value.automations ?? [])
+    } catch { status.textContent = text.failed }
+  }
+
+  function build() {
+    const box = document.createElement('div')
+    box.setAttribute('data-ocbot-automations', '')
+    box.style.cssText = [
+      'position:fixed', 'left:0', 'right:0', 'bottom:0', 'height:38vh', 'display:none',
+      'background:#0f1115', 'color:#d7dae0', 'border-top:1px solid rgba(128,128,128,.3)',
+      'z-index:2147483000', 'font:12px/1.5 -apple-system,system-ui,sans-serif',
+      'box-shadow:0 -8px 24px rgba(0,0,0,.35)',
+    ].join(';')
+    const head = document.createElement('div')
+    head.style.cssText = 'display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:1px solid rgba(128,128,128,.2)'
+    const title = document.createElement('span')
+    title.textContent = text.title
+    title.style.cssText = 'flex:1;opacity:.8'
+    status = document.createElement('span')
+    status.style.cssText = 'font-size:11px;opacity:.6;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'
+    const close = document.createElement('button')
+    close.type = 'button'
+    close.textContent = '×'
+    close.style.cssText = 'background:transparent;border:0;color:inherit;font-size:16px;cursor:pointer;padding:0 4px'
+    close.onclick = () => { box.style.display = 'none' }
+    head.append(title, status, close)
+
+    list = document.createElement('div')
+    list.style.cssText = 'flex:1;overflow:auto'
+    const loading = document.createElement('div')
+    loading.setAttribute('data-ocbot-automation-loading', '')
+    loading.textContent = text.loading
+    loading.style.cssText = 'padding:10px;opacity:.6'
+    list.append(loading)
+
+    const form = document.createElement('div')
+    form.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 10px;border-top:1px solid rgba(128,128,128,.2)'
+    const inputStyle = 'background:transparent;border:1px solid rgba(128,128,128,.3);border-radius:6px;padding:4px 8px;color:inherit;font:inherit'
+    nameInput = document.createElement('input')
+    nameInput.type = 'text'
+    nameInput.placeholder = text.name
+    nameInput.style.cssText = inputStyle + ';width:120px'
+    promptInput = document.createElement('input')
+    promptInput.type = 'text'
+    promptInput.placeholder = text.prompt
+    promptInput.style.cssText = inputStyle + ';flex:1;min-width:160px'
+    kindSelect = document.createElement('select')
+    kindSelect.style.cssText = inputStyle
+    for (const [value, label] of [['every', text.every], ['cron', text.cron], ['at', text.at]]) {
+      const option = document.createElement('option')
+      option.value = value
+      option.textContent = label
+      kindSelect.append(option)
+    }
+    whenInput = document.createElement('input')
+    whenInput.type = 'text'
+    whenInput.value = '1 hour'
+    whenInput.style.cssText = inputStyle + ';width:130px'
+    kindSelect.onchange = () => {
+      if (kindSelect.value === 'every') { whenInput.value = '1 hour'; whenInput.placeholder = '1 hour' }
+      else if (kindSelect.value === 'cron') { whenInput.value = '0 9 * * *'; whenInput.placeholder = '0 9 * * *' }
+      else { whenInput.value = 'in 10 minutes'; whenInput.placeholder = '2026-12-20T09:00' }
+    }
+    const createButton = document.createElement('button')
+    createButton.type = 'button'
+    createButton.textContent = text.create
+    createButton.style.cssText = 'background:transparent;border:1px solid rgba(128,128,128,.35);color:inherit;border-radius:6px;padding:4px 10px;cursor:pointer'
+    createButton.onclick = async () => {
+      const name = nameInput.value.trim()
+      const prompt = promptInput.value.trim()
+      const when = whenInput.value.trim()
+      if (name === '' || prompt === '') { status.textContent = text.failed; return }
+      const payload = { name, prompt, sessionId: currentSession() }
+      if (kindSelect.value === 'cron') payload.kind = 'cron'
+      else if (kindSelect.value === 'at') payload.kind = 'at'
+      else payload.kind = 'every'
+      if (payload.kind === 'cron') payload.expression = when
+      else if (payload.kind === 'at') payload.at = when
+      else payload.every = when
+      createButton.disabled = true
+      try {
+        const answer = await callBot('automation-create', payload)
+        if (answer?.ok === true) {
+          nameInput.value = ''
+          promptInput.value = ''
+          status.textContent = text.created
+          await load()
+        } else status.textContent = answer?.error?.message ?? text.failed
+      } catch { status.textContent = text.failed }
+      createButton.disabled = false
+    }
+    form.append(nameInput, promptInput, kindSelect, whenInput, createButton)
+
+    const body = document.createElement('div')
+    body.style.cssText = 'display:flex;flex-direction:column;height:calc(38vh - 38px)'
+    body.append(list, form)
+    box.append(head, body)
+    document.body.append(box)
+    return box
+  }
+
+  function setOpen(next) {
+    if (next) {
+      for (const other of document.querySelectorAll('[data-ocbot-terminal],[data-ocbot-changes],[data-ocbot-commands]')) other.style.display = 'none'
+    }
+    if (!panel) panel = build()
+    panel.style.display = next ? 'block' : 'none'
+    if (next) void load()
+  }
+
+  const start = () => {
+    const toggle = globalThis.__ocbotToolbar.add('automation', '◷', text.title, () => {
+      const open = panel !== null && panel.style.display !== 'none'
+      setOpen(!open)
+    })
+    toggle.setAttribute('data-ocbot-automations-toggle', '')
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true })
+  else start()
+} catch { /* automation drawer is optional */ }

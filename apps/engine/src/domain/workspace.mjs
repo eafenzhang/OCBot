@@ -6,7 +6,8 @@
 // checked to stay under the root, so `../` cannot escape it.
 
 import { readFile, readdir, stat } from 'node:fs/promises'
-import { extname, join, relative, resolve, sep } from 'node:path'
+import { dirname, extname, join, relative, resolve, sep } from 'node:path'
+import { homedir } from 'node:os'
 
 const MAX_ENTRIES = 2000
 const MAX_TEXT = 1.5 * 1024 * 1024
@@ -27,6 +28,15 @@ const MIME = {
 
 const posix = (value) => value.split(sep).join('/')
 const nameOf = (value) => value.slice(value.lastIndexOf('/') + 1)
+
+const IMAGE_MIME = {
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
+  '.svg': 'image/svg+xml', '.bmp': 'image/bmp',
+}
+const DOWNLOAD_MIME = {
+  ...IMAGE_MIME, '.pdf': 'application/pdf', '.zip': 'application/zip', '.json': 'application/json',
+  '.txt': 'text/plain', '.md': 'text/markdown', '.html': 'text/html', '.csv': 'text/csv',
+}
 
 export function createWorkspace({ team, log }) {
   let watches = 0
@@ -129,6 +139,66 @@ export function createWorkspace({ team, log }) {
       if (text.includes('\u0000')) return { ...base, kind: 'binary' }
       const kind = MARKDOWN.has(ext) ? 'markdown' : HTML.has(ext) ? 'html' : TABLE.has(ext) ? 'table' : 'text'
       return { ...base, kind, text, ...(info.size > MAX_TEXT ? { truncated: true } : {}) }
+    },
+
+    // Resolve a file path the chat references (markdown images) and return it as bytes.
+    // Only paths inside the session's workspace are readable.
+    async image({ sessionId, path = '' } = {}) {
+      const root = rootFor(sessionId)
+      let raw = String(path ?? '').trim()
+      if (raw === '') return { error: 'No image named' }
+      try { if (raw.startsWith('file:')) raw = decodeURIComponent(new URL(raw).pathname.replace(/^\/([A-Za-z]:)/, '$1')) } catch { /* keep raw */ }
+      const target = inside(root, raw.startsWith('/') || /^[A-Za-z]:/.test(raw) ? relative(root, raw) : raw)
+      if (target === undefined) return { error: 'This image is outside the workspace' }
+      const info = await stat(target).catch(() => undefined)
+      if (info?.isFile() !== true) return { error: 'This image is no longer there' }
+      const ext = extname(target).toLowerCase()
+      const mime = IMAGE_MIME[ext]
+      if (mime === undefined) return { error: 'This is not an image OC Bot can show' }
+      if (info.size > MAX_IMAGE) return { error: 'This image is too large to show' }
+      const bytes = await readFile(target)
+      return { mime, bytes: bytes.toString('base64'), size: info.size, path: posix(relative(root, target)) }
+    },
+
+    // A workspace file for download cards: bytes plus the metadata the card shows.
+    async download({ sessionId, path = '' } = {}) {
+      const root = rootFor(sessionId)
+      const target = inside(root, path)
+      if (target === undefined) return { error: 'This file is outside the workspace' }
+      const info = await stat(target).catch(() => undefined)
+      if (info?.isFile() !== true) return { error: 'This file is no longer there' }
+      if (info.size > 32 * 1024 * 1024) return { error: 'This file is too large to download' }
+      const bytes = await readFile(target)
+      const ext = extname(target).toLowerCase()
+      return { name: nameOf(posix(target)), mime: DOWNLOAD_MIME[ext] ?? 'application/octet-stream', size: info.size, bytes }
+    },
+
+    async mkdir({ sessionId, path = '', name = '' } = {}) {
+      const root = rootFor(sessionId)
+      const clean = String(name ?? '').trim()
+      if (clean === '' || /[\\/:*?"<>|]/.test(clean) || clean === '.' || clean === '..') return { error: 'Enter a folder name' }
+      const parent = inside(root, path)
+      if (parent === undefined) return { error: 'This path is outside the workspace' }
+      const target = inside(root, posix(relative(root, join(parent, clean))))
+      if (target === undefined) return { error: 'Enter a folder name' }
+      const { mkdir } = await import('node:fs/promises')
+      await mkdir(target, { recursive: true })
+      return { path: target }
+    },
+
+    // List a directory anywhere on the machine (folder picker); the user chooses the
+    // path explicitly, so this is not restricted to the workspace like reads are.
+    async listAbsolute(dir, { includeHidden = false } = {}) {
+      const root = resolve(String(dir ?? '') || homedir())
+      const entries = await readdir(root, { withFileTypes: true }).catch(() => [])
+      return {
+        path: root,
+        parent: dirname(root),
+        folders: entries
+          .filter((entry) => entry.isDirectory() && (includeHidden || !entry.name.startsWith('.')))
+          .slice(0, 200)
+          .map((entry) => ({ name: entry.name, path: join(root, entry.name) })),
+      }
     },
 
     watch() {

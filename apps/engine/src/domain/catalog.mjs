@@ -76,5 +76,9 @@ export function createCatalog({ opencode, log }) {
     return reading
   }
 
-  return { list }
+  function invalidate() {
+    cache = { at: 0, models: [] }
+  }
+
+  return { list, invalidate }
 }

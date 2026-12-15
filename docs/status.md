@@ -1,4 +1,4 @@
-# 现状（2026-12-05）
+# 现状（2026-12-15）
 
 > 给接手的人：这份文件是“现在能做什么、还差什么”的唯一入口。
 > 设计与取舍见 [rework-plan.md](rework-plan.md)、[group-chat.md](group-chat.md)、[updates.md](updates.md)。
@@ -8,7 +8,9 @@
 ### 壳与分发
 
 - 独立程序 `OCBot.exe`：启动引擎 → 等端口 → 开 Edge app 窗口 → 退出；引擎 900 秒无请求自退
-- 完整版 143 MB / 精简版 28 MB；Inno 安装包、zip、版本化 release + 签名清单
+- 单文件独立 exe `OCBot-Standalone-0.1.0.exe`：内嵌引擎+UI，首次运行解压到 `%APPDATA%\OCBot\app\<version>`
+- 运行时自动识别：环境变量/同目录/Rune 安装/常见目录/PATH/`%APPDATA%\OCBot\runtime`；未找到时显示安装进度页并在线下载安装 opencode CLI
+- 完整版 143 MB / 独立版 30 MB / 单文件 exe 98 MB；Inno 安装包、zip、版本化 release + 签名清单
 - 更新：启动器后台检查 + 下载 + sha256 校验 + 暂存；关于页「检查更新」；`apply-update.ps1` 显式替换
 - 插件形态（Rune）保留，端口 17831 / 数据独立
 
@@ -23,11 +25,14 @@
 - 工作区：`workspace-list` `workspace-read` `workspace-watch`（路径逃逸被拒）
 - 群聊：创建/删除、`everyone` 模式、`admin` 模式 + `@点名`、实时追加、群记录持久化、
   群搜索（`Ctrl+Shift+F`）、群设置页（改名/公告/模式/成员/背景/删除）、群待办接口
-- 撤销 / 压缩：右下角 `↺`（两次点击确认）与 `⤵`；撤销会刷新窗口以丢掉被删消息
-- 命令与 Agent：右下角 `⌘`，列出 opencode 的 Agent 与斜杠命令，可直接切换/运行
+- 撤销 / 压缩：头部工具栏 `↺`（两次点击确认）与 `⤵`；撤销会刷新窗口以丢掉被删消息
+- 命令与 Agent：头部工具栏 `⌘`，列出 opencode 的 Agent 与斜杠命令，可直接切换/运行
 - 额度 / 技能 / MCP：关于页一行显示额度百分比、技能数与 MCP 数
-- 改动：右下角 `±` 打开，列出当前会话改动的文件与 diff（来自 opencode 的 session diff）
-- 终端：底部抽屉（`Ctrl+`` 或右下角 `>_`）。默认命令模式（一行一条，结果回显）；
+- 改动 / VCS：头部工具栏 `±` 打开，列出当前会话改动文件与 diff；头部显示当前分支与 worktree 选择/创建
+- 分支 / 导出导入：头部工具栏 `⑂` 创建分支 Bot；关于页「会话备份」可导出当前对话、导入会话文件
+- 定时任务：头部工具栏 `◷`，基于 opencode `/experimental/automation` 列表/新建/暂停/恢复/立即运行/删除
+- 偏好与背景：`set-prefs` 生效；外观窗口背景图与 Bot/群聊聊天背景可用；Provider 详情可测试连接，可添加 OpenAI 兼容自定义服务商
+- 终端：底部抽屉（`Ctrl+`` 或头部工具栏 `>_`）。默认命令模式（一行一条，结果回显）；
   切「交互」得到真实的 cmd PTY（`Bun.Terminal`），可 `cd`、连续输入、Ctrl+C；
   前端是字符网格（光标定位、擦除、插删行、滚动区、备用屏）+ 16 色 SGR，vim 等全屏程序可用
 - 启动：默认不在宿主启动时弹窗；插件 `autoWindow` 需显式设为 true；独立程序支持 `--no-window`（只起引擎）
@@ -39,8 +44,10 @@
 
 - 设置 6 组：概览 / 通用 / 外观 / 模型 / 团队 / 关于 OC Bot
 - 移除不可用入口：连接器 / IM / 手机 / API / 密钥 / 本地 Agent / 能力 / 遥测 / 更新器 /
-  用量 / 插件 / 群设置页；新建菜单移除 DSH Agent；创建 Bot 隐藏本地 Agent、预设、头像库
-- 品牌统一为 OC Bot；关于页注入更新行
+  用量 / 插件 / 群设置页；新建菜单移除 DSH Agent；创建 Bot 隐藏本地 Agent、预设、头像库；
+  隐藏经典 Agent 模式、语音输入、定时任务旧入口、Bot 设置里无宿主的能力卡片
+- 所有窗口自建入口统一在聊天头部横向工具栏，不再悬浮在右下角
+- 品牌统一为 OC Bot；关于页注入更新/用量/开机自启/会话备份/额度技能 MCP 行
 
 ## 已知问题
 
@@ -76,9 +83,17 @@ powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -BaseUrl https://ex
 ## 上游同步（2026-12-15）
 
 - DS Bot 从 0.4.6 升级到 **0.4.12**（`third_party/DS-Bot`，旧版备份在 `_downloads/DS-Bot-prev`）
-- 契约端点 201 个（旧版 209）：已对接 36、已删除 63、未对接 102
+- 契约端点 201 个（旧版 209）：已对接 **57**、已删除 63、未对接 **81**（本轮补齐 set-prefs、背景、run-stats、markdown-image、file-download、thinking、duplicate-bot、presets、session-fork、provider-add/models/test、dismiss-view、set-main、set-flags、folders 等）
 - 构建期 9 个转换全部仍然匹配；新增一处：`about.js` 的 `whenText` 内联，使 feedback 不再出 chunk
 - 默认端口从 47831/47832/47833 迁到 **17831/17832/17833**（本机 45000–48999 被 WSL/Hyper-V 预约占用）；启动器仍保留动态回退
+
+## 本轮验收（2026-12-15）
+
+- `scripts/check-ui.ps1` 通过；`node --check` 各改动文件通过；`cargo build -p ocbot-launcher --release` 通过
+- 单文件独立 exe 在隔离环境实测：解压内嵌引擎/UI → 未找到本机运行时 → 自动安装（本地 zip 同样内容，30 秒内）→ 启动 opencode → `/healthz` opencode=true
+- 接口实测：`set-prefs`、`folders`、`team-workspace`、`background-add/picture`、`set-chat-background`、`run-stats`、`thinking`、`markdown-image`、`duplicate-bot`、`session-fork`、`session-export/import`（重复导入 ID 重映射）、`vcs-info`、`worktree-list`、`automation-*`、`provider-add/detail/save/remove`、`provider-test` 通过
+- 界面实测：设置→通用不再崩溃；外观切换无报错；Bot 设置隐藏死卡片、预设/工作文件夹加载正常；头部工具栏 7 个入口无遮挡；定时任务面板可新建/显示任务；关于页 5 行齐全
+- 打包：`OCBot-Standalone-0.1.0.exe`（98.2 MB）、`OCBot-Standalone-Setup-0.1.0.exe`、`OCBot-slim-win-x64.zip` 已生成
 
 ## 验收记录（2026-12-05）
 

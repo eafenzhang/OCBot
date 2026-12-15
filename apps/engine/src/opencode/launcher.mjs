@@ -1,51 +1,15 @@
 // Owns the opencode server the engine talks to.
 //
-// A URL in the environment wins (a dev server, a remote one). Without it the engine
-// starts its own `opencode serve --port 0`, reads the address and password the server
-// prints, and stops it with the engine. That is what makes a plugin install survive a
-// reboot: nothing outside the plugin has to be running.
+// A URL in the environment wins (a dev server, a remote one). Otherwise an already
+// installed runtime is used (bundled CLI, OpenCode Rune, a downloaded runtime, PATH);
+// when none exists the runtime is downloaded from the release channel into
+// <dataDir>/runtime and smoke-tested before it starts. That is what makes a slim
+// standalone program bootstrap itself on a machine that has never seen opencode.
 
 import { spawn } from 'node:child_process'
-import { existsSync, readdirSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { homedir } from 'node:os'
+import { installRuntime, findInstalledRuntime, runtimeBinary, runtimeStatusPath, writeRuntimeStatus } from '../domain/runtime.mjs'
 
 const HANDSHAKE_MS = 20_000
-
-const candidates = () => {
-  const list = []
-  if (process.env.OCBOT_OPENCODE_BIN) list.push(process.env.OCBOT_OPENCODE_BIN)
-  // A packaged OC Bot carries the CLI beside the engine so it needs no Rune install.
-  const appDir = dirname(process.execPath)
-  list.push(join(appDir, 'opencode-cli.exe'))
-  list.push(join(appDir, 'resources', 'opencode', 'opencode-cli.exe'))
-  if (process.env.LOCALAPPDATA) {
-    list.push(join(process.env.LOCALAPPDATA, 'Programs', 'OpenCode Rune', 'opencode-cli.exe'))
-  }
-  if (process.env.APPDATA) {
-    // Rune keeps the CLI under <data>/cli/<version>/; take the newest folder.
-    const root = join(process.env.APPDATA, 'rune-opencode', 'cli')
-    if (existsSync(root)) {
-      const versions = readdirSync(root, { withFileTypes: true })
-        .filter((entry) => entry.isDirectory())
-        .map((entry) => entry.name)
-        .sort()
-        .reverse()
-      for (const version of versions) list.push(join(root, version, 'opencode-cli.exe'))
-    }
-  }
-  list.push(join(homedir(), '.opencode', 'bin', 'opencode'))
-  list.push('opencode')
-  return list
-}
-
-function findBinary() {
-  for (const candidate of candidates()) {
-    if (candidate === 'opencode') return candidate
-    if (existsSync(candidate)) return candidate
-  }
-  return 'opencode'
-}
 
 function readHandshake(child) {
   return new Promise((resolve, reject) => {
@@ -74,12 +38,7 @@ function readHandshake(child) {
   })
 }
 
-export async function ensureOpencode({ config, log }) {
-  if (config.opencode.url) {
-    return { url: config.opencode.url, auth: config.opencode.auth, stop: async () => {} }
-  }
-
-  const bin = findBinary()
+async function spawnOpencode(bin, log) {
   log('info', 'starting opencode', { bin })
   const child = spawn(bin, ['serve', '--hostname', '127.0.0.1', '--port', '0'], {
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -100,5 +59,43 @@ export async function ensureOpencode({ config, log }) {
     stop: async () => {
       if (!child.killed) child.kill()
     },
+  }
+}
+
+export async function ensureOpencode({ config, log }) {
+  if (config.opencode.url) {
+    writeRuntimeStatus(config.dataDir, { state: 'external', message: 'Using the configured opencode server' }, log)
+    return { url: config.opencode.url, auth: config.opencode.auth, stop: async () => {}, runtime: { state: 'external' } }
+  }
+
+  const forced = process.env.OCBOT_FORCE_RUNTIME_INSTALL === '1'
+  let bin = forced ? undefined : findInstalledRuntime(config.dataDir)
+  let runtime
+  if (bin !== undefined) {
+    runtime = { state: 'detected', binary: bin, message: '已检测到本机运行时' }
+    writeRuntimeStatus(config.dataDir, runtime, log)
+    log('info', 'runtime detected', { binary: bin })
+  } else {
+    log('warn', 'no local runtime found; installing online')
+    const installed = await installRuntime({ dataDir: config.dataDir, log })
+    bin = installed.binary
+    runtime = { state: 'installed', binary: bin, version: installed.version, message: '运行时已安装' }
+  }
+
+  try {
+    const started = await spawnOpencode(bin, log)
+    return { ...started, runtime }
+  } catch (error) {
+    // A local runtime that cannot start is not fatal: install a private copy once.
+    const ownRuntime = runtimeBinary(config.dataDir)
+    if (!forced && bin !== ownRuntime) {
+      log('warn', 'detected runtime failed to start; installing a private copy', { message: error?.message })
+      const installed = await installRuntime({ dataDir: config.dataDir, log }).catch(() => null)
+      if (installed?.ok === true) {
+        const started = await spawnOpencode(installed.binary, log)
+        return { ...started, runtime: { state: 'installed', binary: installed.binary, version: installed.version } }
+      }
+    }
+    throw error
   }
 }

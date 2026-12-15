@@ -15,7 +15,23 @@ const empty = () => ({
   bots: [],
   rooms: [],
   prefs: {},
+  workspace: null,
 })
+
+const plain = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+// Preferences arrive as patches: nested appearance fields merge, arrays and scalars
+// replace, and a null theme entry removes a user theme.
+function mergeInto(current, patch, { themes = false } = {}) {
+  if (!plain(current) || !plain(patch)) return patch
+  const next = { ...current }
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) continue
+    if (themes && value === null) { delete next[key]; continue }
+    next[key] = plain(value) && plain(next[key]) ? mergeInto(next[key], value) : value
+  }
+  return next
+}
 
 export function createTeam({ dataDir, opencode, log }) {
   mkdirSync(dataDir, { recursive: true })
@@ -36,7 +52,7 @@ export function createTeam({ dataDir, opencode, log }) {
   function save() {
     state.revision += 1
     const tmp = `${path}.tmp`
-    // rename is atomic on the same volume: a crash leaves the previous file intact.
+    // rename is atomic on the same volume; a crash leaves the previous file intact.
     writeFileSync(tmp, JSON.stringify(state, null, 2), 'utf8')
     renameSync(tmp, path)
     return state.revision
@@ -44,16 +60,17 @@ export function createTeam({ dataDir, opencode, log }) {
 
   const bot = (id) => state.bots.find((entry) => entry.id === id)
   const main = () => bot(state.mainBotId) ?? state.bots[0]
+  const workspace = () => state.workspace || main()?.workspace || process.env.OCBOT_WORKSPACE || process.cwd()
 
   // Two requests at boot (state and chat) would otherwise create two sessions.
   let ensuring = null
 
-  function ensure(workspace) {
-    ensuring ??= doEnsure(workspace).finally(() => { ensuring = null })
+  function ensure(defaultWorkspace) {
+    ensuring ??= doEnsure(defaultWorkspace).finally(() => { ensuring = null })
     return ensuring
   }
 
-  async function doEnsure(workspace) {
+  async function doEnsure(defaultWorkspace) {
     if (state.bots.length > 0) {
       // A saved session may have been deleted outside OC Bot; rebind instead of failing.
       const current = state.bots[0]
@@ -67,7 +84,7 @@ export function createTeam({ dataDir, opencode, log }) {
       }
     }
 
-    const directory = workspace || process.env.OCBOT_WORKSPACE || process.cwd()
+    const directory = (typeof defaultWorkspace === 'string' && defaultWorkspace) || workspace()
     const session = await opencode.createSession({ location: { directory } })
     if (!session?.id) throw new Error('opencode returned no session id')
     const id = `bot_${randomBytes(4).toString('hex')}`
@@ -87,7 +104,7 @@ export function createTeam({ dataDir, opencode, log }) {
   }
 
   async function createBot({ name, role, color } = {}) {
-    const directory = state.bots[0]?.workspace || process.env.OCBOT_WORKSPACE || process.cwd()
+    const directory = main()?.workspace || workspace()
     const session = await opencode.createSession({ location: { directory } })
     const id = `bot_${randomBytes(4).toString('hex')}`
     const entry = {
@@ -105,14 +122,52 @@ export function createTeam({ dataDir, opencode, log }) {
     return entry
   }
 
+  // Add a Bot bound to an already created session (a fork or an imported session).
+  function addBot({ name, role, color, sessionId, workspace: dir, model, effort, source, createdAt } = {}) {
+    if (typeof sessionId !== 'string' || sessionId === '') return undefined
+    const id = `bot_${randomBytes(4).toString('hex')}`
+    const entry = {
+      id,
+      name: String(name || 'Bot'),
+      role: String(role || 'Member'),
+      color: String(color || COLORS[state.bots.length % COLORS.length]),
+      sessionId,
+      parts: [sessionId],
+      workspace: dir || main()?.workspace || workspace(),
+      createdAt: createdAt ?? Date.now(),
+      ...(typeof model === 'string' && model !== '' ? { model } : {}),
+      ...(typeof effort === 'string' && effort !== '' ? { effort } : {}),
+      ...(source === undefined ? {} : { source }),
+    }
+    state.bots.push(entry)
+    if (state.mainBotId === null) state.mainBotId = id
+    save()
+    return entry
+  }
+
   async function updateBot(botId, patch = {}) {
     const entry = bot(botId)
     if (!entry) return undefined
     for (const key of ['name', 'role', 'color']) {
       if (typeof patch[key] === 'string') entry[key] = patch[key]
     }
+    for (const key of ['instructions', 'agentPreset', 'codeMode', 'workDir', 'permission', 'description', 'engine']) {
+      if (patch[key] === undefined) continue
+      if (patch[key] === null || patch[key] === '') delete entry[key]
+      else if (typeof patch[key] === 'string') entry[key] = patch[key]
+    }
+    for (const key of ['pinned', 'hidden', 'private']) {
+      if (typeof patch[key] === 'boolean') {
+        if (patch[key]) entry[key] = true
+        else delete entry[key]
+      }
+    }
+    if (Array.isArray(patch.extraDirs)) entry.extraDirs = patch.extraDirs.map(String).filter(Boolean)
+    else if (patch.extraDirs === null) delete entry.extraDirs
     if (patch.effort === null) delete entry.effort
     else if (typeof patch.effort === 'string') entry.effort = patch.effort
+    if (patch.background === null) delete entry.background
+    else if (patch.background !== undefined) entry.background = patch.background
     save()
     return entry
   }
@@ -127,15 +182,59 @@ export function createTeam({ dataDir, opencode, log }) {
     return true
   }
 
+  function setPrefs(patch = {}) {
+    if (!plain(patch)) return state.prefs
+    for (const [key, value] of Object.entries(patch)) {
+      if (value === undefined) continue
+      if (key === 'themes') {
+        const current = plain(state.prefs.themes) ? state.prefs.themes : {}
+        state.prefs.themes = mergeInto(current, plain(value) ? value : {}, { themes: true })
+        continue
+      }
+      state.prefs[key] = plain(value) && plain(state.prefs[key]) ? mergeInto(state.prefs[key], value) : value
+    }
+    save()
+    return state.prefs
+  }
+
+  function setMain(botId) {
+    const entry = bot(botId)
+    if (!entry) return undefined
+    state.mainBotId = entry.id
+    save()
+    return entry
+  }
+
+  function setWorkspace(directory) {
+    state.workspace = String(directory ?? '')
+    save()
+    return state.workspace
+  }
+
+  function setRoomBackground(roomId, background) {
+    const room = state.rooms.find((entry) => entry.id === roomId || entry.sessionId === roomId)
+    if (room === undefined) return undefined
+    if (background === null) delete room.background
+    else room.background = background
+    save()
+    return room
+  }
+
   return {
     get state() { return state },
     get revision() { return state.revision },
     ensure,
     bot,
     main,
+    workspace,
     createBot,
+    addBot,
     updateBot,
     deleteBot,
+    setPrefs,
+    setMain,
+    setWorkspace,
+    setRoomBackground,
     save,
   }
 }
