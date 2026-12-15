@@ -17,7 +17,7 @@ if (-not (Test-Path (Join-Path $Dist 'index.html'))) { throw "ui/dist is missing
 # basename; the chunk keeps it in its file name.
 $removed = @(
   'connectors-page', 'im-page', 'phone-page', 'api-page', 'local-agents-page',
-  'capability-settings', 'browser-settings', 'schedules', 'services-settings',
+  'capability-settings', 'browser-settings', 'services-settings',
   'feedback'
 )
 

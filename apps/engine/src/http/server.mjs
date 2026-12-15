@@ -22,6 +22,7 @@ import { createApprovals } from '../domain/approvals.mjs'
 import { createForms } from '../domain/forms.mjs'
 import { createTeam } from '../domain/team.mjs'
 import { createBackgrounds } from '../domain/backgrounds.mjs'
+import { createSchedules } from '../domain/schedules.mjs'
 import { readRuntimeStatus } from '../domain/runtime.mjs'
 import { fail, sendJson, sendText } from './envelope.mjs'
 
@@ -43,7 +44,8 @@ export function startServer(config, { log }) {
   const staged = createStaged({ dataDir: config.dataDir, log })
   const workspace = createWorkspace({ team, log })
   const backgrounds = createBackgrounds({ dataDir: config.dataDir, log })
-  const terminals = createTerminals({ log, workspace })
+  const schedules = createSchedules({ team, opencode, log })
+  const terminals = createTerminals({ log, workspace, feed })
   const usage = createUsage({ dataDir: config.dataDir, opencode, log })
   const autostart = createAutostart({ log })
   const rooms = createRooms({ team, opencode, log, dataDir: config.dataDir, feed })
@@ -82,8 +84,8 @@ export function startServer(config, { log }) {
     log('warn', 'model catalog stayed empty')
   }
 
-  const handlers = createHandlers({ config, team, opencode, catalog, approvals, forms, history, staged, workspace, backgrounds, rooms, update, terminals, usage, autostart, log, feed })
-  const ctx = { config, log, feed, opencode, hub, catalog, team, approvals, forms, history, staged, workspace, backgrounds, rooms, update, terminals, usage, autostart, handlers }
+  const handlers = createHandlers({ config, team, opencode, catalog, approvals, forms, history, staged, workspace, backgrounds, schedules, rooms, update, terminals, usage, autostart, log, feed })
+  const ctx = { config, log, feed, opencode, hub, catalog, team, approvals, forms, history, staged, workspace, backgrounds, schedules, rooms, update, terminals, usage, autostart, handlers }
 
   // Liveness for the idle exit: requests keep the engine alive, and open SSE streams
   // (a visible window) keep it alive even when it is otherwise quiet.

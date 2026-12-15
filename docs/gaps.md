@@ -9,12 +9,20 @@
 | 项 | 数量 |
 | --- | --- |
 | DS Bot 契约端点 | 201 |
-| 引擎已对接（契约端点） | 57 |
+| 引擎已对接（契约端点） | 61 |
 | 已删除（返回 `bot/unsupported`） | 63 |
-| 未对接（返回 `bot/not-implemented`） | 81 |
+| 未对接（返回 `bot/not-implemented`） | 77 |
 | 引擎自定义扩展端点 | 35+ |
 
 ## 本轮已补齐（2026-12-15）
+
+### 原生界面与能力
+
+- 原生右侧工作区 Files：`workspace-list` 分页/root、`workspace-read` offset/byteLimit、`workspace-search`、watch/unwatch
+- 原生右侧工作区 Terminal：`terminal-open/list/input/resize/rename/clear/close/shells` + feed `terminal`/`terminal-exit`，xterm 直接显示
+- 原生 Scheduled tasks：`schedules`/`schedule-create/delete/pause/enable/run` 映射 opencode automations（daily/weekly 转 cron）
+- 设置→团队→定时任务页、Bot 设置定时任务卡片、输入框 `+` 定时任务入口全部恢复
+
 
 ### 修复保留界面里的死入口
 
@@ -37,14 +45,14 @@
 - 会话导出/导入：`session-export`/`session-import`（自动重映射会话与消息 ID，可重复导入；关于页「会话备份」）
 - VCS / worktree：`vcs-info`、`worktree-list`、`worktree-create`、`worktree-remove`、`worktree-switch`（改动抽屉头部显示分支与 worktree 选择/创建）
 - 定时任务：`automation-list`/`automation-create`/`automation-update`/`automation-delete`/`automation-action`（对应 opencode `/experimental/automation`，顶栏工具栏「定时任务」抽屉）
-- 所有窗口自建入口从右下角悬浮竖排移到聊天头部横向工具栏
+- 终端/文件接入 DS Bot 原生右侧工作区；定时任务恢复 DS Bot 原生页面与入口；自建头部/右下角入口全部移除
 
 ## 仍未对接（81）
 
 - **DS Bot 云端/宿主专属（不计划接入）**：`chatgpt-*`、`deepseek-services*`、`local-agents`、`browser-*`、`speech-*`（听写/语音按钮已隐藏）、`memory-*`、`learning-answer`、`private-release`、`avatar`、`image`、`hello`
 - **团队调度/旧 UI 协议**：`abandon-work`/`cancel-work`/`resume-work`/`resume`/`recover-session`、`bot-task-*`、`bot-steer-queue`、`bot-move-to-background`、`task-*`、`goal-*`、`exchange*`、`group-relay-replies`、`resume-room-pause`、`side-*`、`btw-delete`、`view-reply`、`changes-check`、`usage`
 - **经典 Agent 模式依赖**：`add-agent` 及 `agent-*`、`remove-agent`/`stop-agent`、`session-trace`/`session-subagents`/`session-mentions`、`stop-subagent`；该模式入口已隐藏
-- **上游旧定时任务页协议**：`schedule-*`；本产品用 opencode automation 的自定义面板替代
+- ~~上游旧定时任务页协议 `schedule-*`~~：已映射 opencode automations，原生 设置→团队→定时任务 / Bot 设置卡片 / `+` 菜单可用
 - **其他**：`section-*`（侧栏分组，当前无 UI）等
 
 ## 非契约的交付项
@@ -83,6 +91,6 @@
 | 项 | 数量 |
 | --- | --- |
 | DS Bot 契约端点 | 201 |
-| 已对接 | 57 |
+| 已对接 | 61 |
 | 已删除（返回 `bot/unsupported`） | 63 |
-| 未对接（返回 `bot/not-implemented`） | 81 |
+| 未对接（返回 `bot/not-implemented`） | 77 |

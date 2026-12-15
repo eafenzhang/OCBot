@@ -77,13 +77,11 @@ export function ocbotFeatures({ featuresPath }) {
       } else if (file.endsWith('/ds-bot/src/client/sidebar.js')) {
         out = dropLines(code, [
           "[t('Connectors'), ConnectorIcon,",
-          "[t('Scheduled tasks'), ClockIcon,",
         ], file, missing)
       } else if (file.endsWith('/ds-bot/src/client/settings-overview.js')) {
         out = dropCalls(code, [
           'h(Tile, { icon: icons.connectors,',
           'h(Tile, { icon: icons.capabilities,',
-          'h(Tile, { icon: icons.schedules,',
           "h('span', null, t('Group chats · {count}'",
           'h(Tile, {\n      icon: icons.usage, title: t(\'Last 7 days\')',
         ], file, missing)

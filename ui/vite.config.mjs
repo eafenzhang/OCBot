@@ -48,7 +48,9 @@ export default ({
           .replace('<title>DS Bot</title>', '<title>OC Bot</title>')
           .replace(
             '</head>',
-            '    <link rel="stylesheet" href="/brand.css">\n'
+            '    <link rel="icon" type="image/x-icon" href="/favicon.ico">\n'
+            + '    <link rel="icon" type="image/png" sizes="256x256" href="/ocbot-icon.png">\n'
+            + '    <link rel="stylesheet" href="/brand.css">\n'
             + '    <script src="/bridge.js"></script>\n'
             + '  </head>',
           )
@@ -88,6 +90,16 @@ export default ({
           type: 'asset',
           fileName: 'brand.css',
           source: readFileSync(resolve(here, 'src/brand.css'), 'utf8'),
+        })
+        this.emitFile({
+          type: 'asset',
+          fileName: 'favicon.ico',
+          source: readFileSync(resolve(here, '..', 'packaging', 'ocbot.ico')),
+        })
+        this.emitFile({
+          type: 'asset',
+          fileName: 'ocbot-icon.png',
+          source: readFileSync(resolve(here, 'src', 'ocbot-icon.png')),
         })
       },
     },

@@ -6,10 +6,20 @@
 // checked to stay under the root, so `../` cannot escape it.
 
 import { readFile, readdir, stat } from 'node:fs/promises'
+import { statSync } from 'node:fs'
 import { dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { homedir } from 'node:os'
 
 const MAX_ENTRIES = 2000
+const PAGE_ENTRIES = 400
+
+const statSyncCheck = (directory) => {
+  try {
+    return statSync(directory).isDirectory()
+  } catch {
+    return false
+  }
+}
 const MAX_TEXT = 1.5 * 1024 * 1024
 const MAX_IMAGE = 8 * 1024 * 1024
 
@@ -61,8 +71,11 @@ export function createWorkspace({ team, log }) {
   return {
     root: (sessionId) => rootFor(sessionId),
 
-    async list({ sessionId, path = '', includeHidden = false } = {}) {
-      const root = rootFor(sessionId)
+    async list({ sessionId, path = '', includeHidden = false, offset = 0, root: requestedRoot } = {}) {
+      let root = rootFor(sessionId)
+      if (typeof requestedRoot === 'string' && requestedRoot !== '') {
+        try { if (statSyncCheck(requestedRoot)) root = resolve(requestedRoot) } catch { /* keep session root */ }
+      }
       const target = inside(root, path)
       if (target === undefined) return { root, rootName: nameOf(posix(root)), entries: [], total: 0, missing: true }
       let entries
@@ -93,19 +106,24 @@ export function createWorkspace({ team, log }) {
         return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
       })
       const total = rows.length
-      const page = rows.slice(0, MAX_ENTRIES)
+      const start = Number.isInteger(offset) && offset > 0 ? offset : 0
+      const page = rows.slice(start, start + PAGE_ENTRIES)
       return {
         root,
         rootName: nameOf(posix(root)),
         roots: [{ path: root, name: nameOf(posix(root)), primary: true }],
         entries: page,
+        offset: start,
         total,
-        ...(total > page.length ? { truncated: true } : {}),
+        ...(total > start + page.length ? { truncated: true } : {}),
       }
     },
 
-    async read({ sessionId, path = '' } = {}) {
-      const root = rootFor(sessionId)
+    async read({ sessionId, path = '', offset = 0, byteLimit, root: requestedRoot } = {}) {
+      let root = rootFor(sessionId)
+      if (typeof requestedRoot === 'string' && requestedRoot !== '') {
+        try { if (statSyncCheck(requestedRoot)) root = resolve(requestedRoot) } catch { /* keep session root */ }
+      }
       const target = inside(root, path)
       if (target === undefined) return { kind: 'error', message: 'This path is outside the workspace' }
       let info
@@ -116,11 +134,11 @@ export function createWorkspace({ team, log }) {
       }
       const shown = posix(relative(root, target))
       if (info.isDirectory()) return { kind: 'dir', path: shown, root }
-      if (!info.isFile()) return { kind: 'binary', path: shown, name: nameOf(shown) }
+      if (!info.isFile()) return { kind: 'binary', path: shown, name: nameOf(shown), root }
 
       const ext = extname(target).toLowerCase()
       const mime = MIME[ext] ?? 'text/plain'
-      const base = { path: shown, name: nameOf(shown), size: info.size, mime }
+      const base = { path: shown, name: nameOf(shown), size: info.size, mime, root }
 
       if (IMAGE.has(ext) || SVG.has(ext)) {
         if (info.size > MAX_IMAGE) return { ...base, kind: 'oversized' }
@@ -128,17 +146,34 @@ export function createWorkspace({ team, log }) {
         return { ...base, kind: SVG.has(ext) ? 'svg' : 'image', base64: bytes.toString('base64') }
       }
       if (BINARY.has(ext)) return { ...base, kind: 'binary' }
-      if (info.size > MAX_TEXT) return { ...base, kind: 'oversized' }
+      if (info.size > MAX_TEXT * 4) return { ...base, kind: 'oversized' }
 
-      let text
+      let buffer
       try {
-        text = await readFile(target, 'utf8')
+        buffer = await readFile(target)
       } catch {
         return { ...base, kind: 'binary' }
       }
-      if (text.includes('\u0000')) return { ...base, kind: 'binary' }
+      if (buffer.subarray(0, Math.min(buffer.length, 8192)).includes(0)) return { ...base, kind: 'binary' }
+      const wantOffset = Number.isInteger(offset) && offset > 0 ? offset : 0
+      const wantLimit = Number.isInteger(byteLimit) && byteLimit > 0 ? byteLimit : undefined
+      const end = wantLimit === undefined ? buffer.length : Math.min(buffer.length, wantOffset + wantLimit)
+      let text = buffer.subarray(wantOffset, end).toString('utf8')
+      // Avoid ending mid-UTF-8 character when chunking.
+      if (end < buffer.length) {
+        const last = buffer[end - 1]
+        if (last >= 0xc0) text = text.slice(0, -1)
+      }
       const kind = MARKDOWN.has(ext) ? 'markdown' : HTML.has(ext) ? 'html' : TABLE.has(ext) ? 'table' : 'text'
-      return { ...base, kind, text, ...(info.size > MAX_TEXT ? { truncated: true } : {}) }
+      const hasMore = end < buffer.length
+      return {
+        ...base,
+        kind,
+        text,
+        offset: wantOffset,
+        ...(wantLimit === undefined ? {} : { nextOffset: end, hasMore, totalBytes: buffer.length }),
+        ...(buffer.length > MAX_TEXT ? { truncated: hasMore } : {}),
+      }
     },
 
     // Resolve a file path the chat references (markdown images) and return it as bytes.
@@ -198,6 +233,63 @@ export function createWorkspace({ team, log }) {
           .filter((entry) => entry.isDirectory() && (includeHidden || !entry.name.startsWith('.')))
           .slice(0, 200)
           .map((entry) => ({ name: entry.name, path: join(root, entry.name) })),
+      }
+    },
+
+    // Recursive name/content search for the workspace panel. Bounded so huge repos do
+    // not freeze the engine; returns one complete batch.
+    async search({ sessionId, query = '', root: requestedRoot, includeHidden = false, respectGitignore = true } = {}) {
+      let root = rootFor(sessionId)
+      if (typeof requestedRoot === 'string' && requestedRoot !== '') {
+        try { if (statSyncCheck(requestedRoot)) root = resolve(requestedRoot) } catch { /* keep */ }
+      }
+      const needle = String(query ?? '').trim().toLowerCase()
+      if (needle === '') return { entries: [], done: true, incomplete: false, incompleteReasons: [] }
+      const skipDirs = new Set(['node_modules', '.git', 'dist', 'target', '.next', '.cache'])
+      const entries = []
+      let scanned = 0
+      const MAX_SCAN = 4000
+      const MAX_RESULTS = 200
+      const stack = ['']
+      while (stack.length > 0 && scanned < MAX_SCAN && entries.length < MAX_RESULTS) {
+        const dir = stack.pop()
+        const target = dir === '' ? root : join(root, dir)
+        let items
+        try { items = await readdir(target, { withFileTypes: true }) } catch { continue }
+        for (const item of items) {
+          if (entries.length >= MAX_RESULTS || scanned >= MAX_SCAN) break
+          if (item.name.startsWith('.') && (!includeHidden || respectGitignore)) continue
+          const rel = dir === '' ? item.name : dir + '/' + item.name
+          if (item.isDirectory()) {
+            if (item.name === 'node_modules' || (respectGitignore && skipDirs.has(item.name))) continue
+            if (item.name.toLowerCase().includes(needle)) {
+              entries.push({ kind: 'dir', path: rel, name: item.name })
+              if (entries.length >= MAX_RESULTS) break
+            }
+            stack.push(rel)
+            continue
+          }
+          if (!item.isFile()) continue
+          scanned += 1
+          if (item.name.toLowerCase().includes(needle)) {
+            entries.push({ kind: 'file', path: rel, name: item.name })
+            continue
+          }
+          const ext = extname(item.name).toLowerCase()
+          if (BINARY.has(ext) || IMAGE.has(ext)) continue
+          try {
+            const info = await stat(join(target, item.name))
+            if (info.size > 512 * 1024) continue
+            const text = await readFile(join(target, item.name), 'utf8')
+            if (text.toLowerCase().includes(needle)) entries.push({ kind: 'file', path: rel, name: item.name })
+          } catch { /* unreadable file */ }
+        }
+      }
+      return {
+        entries,
+        done: true,
+        incomplete: scanned >= MAX_SCAN || entries.length >= MAX_RESULTS,
+        ...(scanned >= MAX_SCAN || entries.length >= MAX_RESULTS ? { truncated: true, incompleteReasons: ['limit'] } : { incompleteReasons: [] }),
       }
     },
 

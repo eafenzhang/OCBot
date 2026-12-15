@@ -70,6 +70,7 @@ if ($Embedded) {
     } finally { Pop-Location }
     $exe = Join-Path $root ("dist/OCBot-Standalone-" + $version + ".exe")
     Copy-Item (Join-Path $root "target/embed/release/OCBot.exe") $exe -Force
+    & (Join-Path $PSScriptRoot "set-icon.ps1") -Exe $exe -Ico (Join-Path $root "packaging/ocbot.ico")
     Remove-Item $uiZip -ErrorAction SilentlyContinue
     $mb = [math]::Round((Get-Item $exe).Length / 1MB, 1)
     Write-Host "standalone exe: $exe ($mb MB)"
@@ -98,6 +99,7 @@ New-Item -ItemType Directory -Force -Path $out | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $out "resources/ui") | Out-Null
 
 Copy-Item (Join-Path $root "target/release/OCBot.exe") (Join-Path $out "OCBot.exe")
+& (Join-Path $PSScriptRoot "set-icon.ps1") -Exe (Join-Path $out "OCBot.exe") -Ico (Join-Path $root "packaging/ocbot.ico")
 Copy-Item (Join-Path $root "dist/ocbot-engine.exe") (Join-Path $out "ocbot-engine.exe")
 Copy-Item (Join-Path $ui "*") (Join-Path $out "resources/ui") -Recurse -Force
 

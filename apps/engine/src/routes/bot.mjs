@@ -33,19 +33,19 @@ export const MVP_ENDPOINTS = new Set([
   'stage-image', 'stage-file', 'file-text', 'folder-list', 'notices',
   'providers', 'provider-detail', 'provider-save', 'provider-key', 'provider-remove', 'update-check',
   'settings-get', 'settings-set', 'autostart-get', 'autostart-set',
-  'workspace-list', 'workspace-read', 'workspace-watch', 'workspace-unwatch', 'workspace-open', 'terminal-run', 'usage-summary', 'usage-limits', 'skill-list', 'mcp-list', 'session-diff', 'session-revert', 'session-compact', 'command-list', 'command-run', 'agent-list', 'agent-set',
-  'terminal-open', 'terminal-list', 'terminal-read', 'terminal-input', 'terminal-resize', 'terminal-close', 'terminal-shells', 'usage-hourly', 'usage-sample',
+  'workspace-list', 'workspace-read', 'workspace-search', 'workspace-watch', 'workspace-unwatch', 'workspace-open', 'terminal-run', 'usage-summary', 'usage-limits', 'skill-list', 'mcp-list', 'session-diff', 'session-revert', 'session-compact', 'command-list', 'command-run', 'agent-list', 'agent-set',
+  'terminal-open', 'terminal-list', 'terminal-read', 'terminal-input', 'terminal-resize', 'terminal-rename', 'terminal-clear', 'terminal-close', 'terminal-shells', 'usage-hourly', 'usage-sample',
   'create-room', 'update-room', 'delete-room', 'room-chat', 'group-rows', 'group-search', 'room-progress', 'room-todo',
   'stop-room-work', 'stop-member-work',
   'set-prefs', 'folders', 'team-workspace', 'folder-pick', 'folder-mkdir', 'background-add', 'background-picture',
   'set-chat-background', 'run-stats', 'markdown-image', 'file-download', 'thinking', 'duplicate-bot', 'set-main',
-  'presets', 'session-fork', 'provider-test', 'dismiss-view', 'set-flags', 'provider-add', 'provider-models',
+  'presets', 'session-fork', 'provider-test', 'dismiss-view', 'set-flags', 'provider-add', 'provider-models', 'schedules', 'schedule-create', 'schedule-delete', 'schedule-pause', 'schedule-enable', 'schedule-run',
   'session-export', 'session-import', 'vcs-info', 'worktree-list', 'worktree-create', 'worktree-remove', 'worktree-switch',
   'automation-list', 'automation-create', 'automation-update', 'automation-delete', 'automation-action',
 ])
 
 export function createHandlers(ctx) {
-  const { config, team, opencode, catalog, approvals, forms, staged, workspace, backgrounds, rooms, update, terminals, usage, autostart } = ctx
+  const { config, team, opencode, catalog, approvals, forms, staged, workspace, backgrounds, schedules, rooms, update, terminals, usage, autostart } = ctx
 
   const newTransferId = (prefix) => {
     const alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
@@ -639,10 +639,11 @@ export function createHandlers(ctx) {
       let session
       try {
         session = terminals.open({
-        sessionId: body.sessionId,
-        cols: body.cols,
-        rows: body.rows,
+          sessionId: body.sessionId,
+          cols: body.cols,
+          rows: body.rows,
           shell: typeof body.shell === 'string' && body.shell !== '' ? body.shell : undefined,
+          root: typeof body.root === 'string' ? body.root : undefined,
         })
       } catch (error) {
         if (error?.code === 'terminal/unsupported') return fail(error.message, 'bot/unsupported')
@@ -650,10 +651,16 @@ export function createHandlers(ctx) {
       }
       return session ?? fail('The terminal could not be started', 'bot/unavailable')
     }],
-    ['terminal-list', async () => ({ terminals: terminals.list() })],
+    // The workspace panel reads the list directly as an array and merges by id.
+    ['terminal-list', async (body) => terminals.list({
+      sessionId: typeof body.sessionId === 'string' ? body.sessionId : undefined,
+      positions: body.positions !== null && typeof body.positions === 'object' ? body.positions : {},
+    })],
     ['terminal-read', async (body) => terminals.read(body.id, { after: Number.isInteger(body.after) ? body.after : 0 })],
     ['terminal-input', async (body) => ({ written: terminals.input(body.id, body.data) })],
     ['terminal-resize', async (body) => ({ resized: terminals.resize(body.id, body.cols, body.rows) })],
+    ['terminal-rename', async (body) => terminals.rename(body.id, body.title) ?? fail('Unknown terminal', 'bot/not-found')],
+    ['terminal-clear', async (body) => terminals.clear(body.id) ?? fail('Unknown terminal', 'bot/not-found')],
     ['terminal-close', async (body) => ({ closed: terminals.close(body.id) })],
     ['terminal-shells', async () => ({ shells: terminals.shells() })],
 
@@ -685,11 +692,24 @@ export function createHandlers(ctx) {
       sessionId: body.sessionId,
       path: typeof body.path === 'string' ? body.path : '',
       includeHidden: body.includeHidden === true,
+      offset: Number.isInteger(body.offset) ? body.offset : 0,
+      root: typeof body.root === 'string' ? body.root : undefined,
     })],
 
     ['workspace-read', async (body) => workspace.read({
       sessionId: body.sessionId,
       path: typeof body.path === 'string' ? body.path : '',
+      offset: Number.isInteger(body.offset) ? body.offset : 0,
+      byteLimit: Number.isInteger(body.byteLimit) ? body.byteLimit : undefined,
+      root: typeof body.root === 'string' ? body.root : undefined,
+    })],
+
+    ['workspace-search', async (body) => workspace.search({
+      sessionId: body.sessionId,
+      query: typeof body.query === 'string' ? body.query : '',
+      root: typeof body.root === 'string' ? body.root : undefined,
+      includeHidden: body.includeHidden === true,
+      respectGitignore: body.respectGitignore !== false,
     })],
 
     ['workspace-watch', async () => workspace.watch()],
@@ -1242,11 +1262,26 @@ export function createHandlers(ctx) {
     ['engine-account-start', async () => fail('OC Bot does not sign in to a cloud account', 'bot/unsupported')],
     ['engine-account-signin', async () => fail('OC Bot does not sign in to a cloud account', 'bot/unsupported')],
     ['engine-account-signout', async () => ({ available: false, view: null })],
-    ['schedules', async () => ({
-      available: true, scriptAvailable: false, tasks: [], pending: false,
-      canPause: false, restartRequired: false, canEnable: false, reason: '',
-    })],
+    // DS Bot's native Scheduled tasks panel, mapped onto opencode automations.
+    ['schedules', async () => schedules.view()],
+    ['schedule-create', async (body) => schedules.create(body ?? {})],
+    ['schedule-delete', async (body) => schedules.remove(body ?? {})],
+    ['schedule-pause', async (body) => schedules.pause(body ?? {})],
+    ['schedule-enable', async () => schedules.view()],
+    ['schedule-run', async (body) => schedules.run(body ?? {})],
     ['session-controls', async () => ({})],
+    ['session-skills', async () => {
+      const raw = await opencode.request('/skill').catch(() => undefined)
+      const list = Array.isArray(raw) ? raw : (raw?.data ?? [])
+      return {
+        skills: list.map((entry) => ({
+          id: String(entry.id ?? entry.name ?? ''),
+          name: String(entry.name ?? entry.id ?? ''),
+          description: String(entry.description ?? ''),
+          ...(typeof entry.whenToUse === 'string' ? { whenToUse: entry.whenToUse } : {}),
+        })).filter((entry) => entry.name !== ''),
+      }
+    }],
 
     // DS Bot's Agent presets map to opencode's agents: choosing one switches the session agent.
     ['presets', async () => {

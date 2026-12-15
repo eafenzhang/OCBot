@@ -113,6 +113,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\smoke.ps1 -Payload d
 
 启动器日志：`%APPDATA%\OCBot\launcher.log`；引擎日志：`%TEMP%\ocbot-engine.log`。
 
+## 图标与无控制台启动
+
+- 应用图标：`packaging/ocbot.ico`；构建脚本用 `scripts/set-icon.ps1` 通过 Win32 资源 API 写入启动器/单文件 exe，安装包设置 `SetupIconFile` 与 `UninstallDisplayIcon`，网页带 favicon 供 Edge 窗口显示
+- 启动时启动器调用 `curl.exe`/`powershell.exe`/`tar.exe` 全部带 `CREATE_NO_WINDOW`；引擎启动 opencode 与下载/解压运行时使用 `windowsHide: true`，不会弹出命令行窗口
+
 ## 已知事项
 
 - Edge 是 Windows 自带的；没有做 Chromium 自带。

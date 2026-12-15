@@ -46,7 +46,7 @@
 - 移除不可用入口：连接器 / IM / 手机 / API / 密钥 / 本地 Agent / 能力 / 遥测 / 更新器 /
   用量 / 插件 / 群设置页；新建菜单移除 DSH Agent；创建 Bot 隐藏本地 Agent、预设、头像库；
   隐藏经典 Agent 模式、语音输入、定时任务旧入口、Bot 设置里无宿主的能力卡片
-- 所有窗口自建入口统一在聊天头部横向工具栏，不再悬浮在右下角
+- 窗口自建入口全部移除；使用 DS Bot 原生位置
 - 品牌统一为 OC Bot；关于页注入更新/用量/开机自启/会话备份/额度技能 MCP 行
 
 ## 已知问题
@@ -83,9 +83,16 @@ powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -BaseUrl https://ex
 ## 上游同步（2026-12-15）
 
 - DS Bot 从 0.4.6 升级到 **0.4.12**（`third_party/DS-Bot`，旧版备份在 `_downloads/DS-Bot-prev`）
-- 契约端点 201 个（旧版 209）：已对接 **57**、已删除 63、未对接 **81**（本轮补齐 set-prefs、背景、run-stats、markdown-image、file-download、thinking、duplicate-bot、presets、session-fork、provider-add/models/test、dismiss-view、set-main、set-flags、folders 等）
+- 契约端点 201 个（旧版 209）：已对接 **61**、已删除 63、未对接 **77**（本轮补齐 set-prefs、背景、run-stats、markdown-image、file-download、thinking、duplicate-bot、presets、session-fork、provider-add/models/test、dismiss-view、set-main、set-flags、folders、schedules/schedule-* 等）
 - 构建期 9 个转换全部仍然匹配；新增一处：`about.js` 的 `whenText` 内联，使 feedback 不再出 chunk
 - 默认端口从 47831/47832/47833 迁到 **17831/17832/17833**（本机 45000–48999 被 WSL/Hyper-V 预约占用）；启动器仍保留动态回退
+
+## 本轮验收（2026-12-15 第二轮）
+
+- 移除全部自建悬浮/头部入口；终端与文件回到 DS Bot 原生右侧工作区（`/files`、`/terminal`、`+` 菜单），定时任务回到原生 设置→团队→定时任务 / Bot 设置卡片 / 输入框 `+` 菜单
+- 引擎按 DS Bot 原生协议实现 `workspace-list`（分页/root）、`workspace-read`（byteLimit/offset）、`workspace-search`、`terminal-*`（含 `terminal`/`terminal-exit` feed 事件、rename/clear）以及 `schedules`/`schedule-*`（映射 opencode automation）
+- 应用图标：`packaging/ocbot.ico` 写入启动器/单文件 exe 资源，安装包设置 `SetupIconFile`/`UninstallDisplayIcon`，页面增加 favicon/PNG 图标
+- 启动时隐藏所有控制台窗口：启动器调用 curl/powershell/tar 统一使用 `CREATE_NO_WINDOW`，引擎子进程保持 `windowsHide`
 
 ## 本轮验收（2026-12-15）
 

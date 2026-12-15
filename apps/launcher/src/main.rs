@@ -141,7 +141,9 @@ fn materialize_embedded(data_dir: &PathBuf) -> Option<(PathBuf, PathBuf)> {
     let _ = std::fs::remove_dir_all(&ui_dir);
   }
   let _ = std::fs::create_dir_all(&ui_dir);
-  let ok = Command::new("tar.exe")
+  let mut tar = Command::new("tar.exe");
+  hide_console(&mut tar);
+  let ok = tar
     .args(["-xf", &zip.to_string_lossy(), "-C", &ui_dir.to_string_lossy()])
     .stdout(Stdio::null())
     .stderr(Stdio::null())
@@ -155,7 +157,9 @@ fn materialize_embedded(data_dir: &PathBuf) -> Option<(PathBuf, PathBuf)> {
       zip.display().to_string().replace('\'', "''"),
       ui_dir.display().to_string().replace('\'', "''"),
     );
-    let _ = Command::new("powershell.exe")
+    let mut ps = Command::new("powershell.exe");
+    hide_console(&mut ps);
+    let _ = ps
       .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &script])
       .stdout(Stdio::null())
       .stderr(Stdio::null())
@@ -301,8 +305,20 @@ fn settings_update_url(data_dir: &PathBuf) -> Option<String> {
     json_string(&text, "updateUrl").filter(|url| !url.trim().is_empty())
 }
 
+// Console-subsystem children (curl, powershell, tar) must never flash a console window
+// when the GUI launcher runs them.
+fn hide_console(command: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+}
+
 fn curl(args: &[String]) -> bool {
-    Command::new("curl.exe")
+    let mut command = Command::new("curl.exe");
+    hide_console(&mut command);
+    command
         .args(["-s", "-L", "--max-time", "60"])
         .args(args)
         .status()
@@ -341,7 +357,9 @@ fn check_update(data_dir: PathBuf) {
         return;
     }
     let command = format!("(Get-FileHash -Algorithm SHA256 -LiteralPath '{}').Hash", zip.display());
-    let hash = Command::new("powershell")
+    let mut hasher = Command::new("powershell");
+    hide_console(&mut hasher);
+    let hash = hasher
         .args(["-NoProfile", "-Command", &command])
         .output()
         .ok()
