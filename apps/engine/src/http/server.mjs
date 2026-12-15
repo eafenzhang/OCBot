@@ -138,7 +138,7 @@ export function startServer(config, { log }) {
     if (path === '/healthz') {
       const opencode = await probeOpencode(config)
       const runtime = readRuntimeStatus(config.dataDir)
-      return sendJson(res, { ok: true, opencode, engine: true, boot: feed.boot, ...(runtime === undefined ? {} : { runtime }) })
+      return sendJson(res, { ok: true, opencode, engine: true, boot: feed.boot, build: process.env.OCBOT_BUILD_ID ?? '', ...(runtime === undefined ? {} : { runtime }) })
     }
 
     // One-shot token: exchange for a cookie, then drop it from the address bar.

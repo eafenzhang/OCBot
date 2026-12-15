@@ -87,6 +87,13 @@ powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -BaseUrl https://ex
 - 构建期 9 个转换全部仍然匹配；新增一处：`about.js` 的 `whenText` 内联，使 feedback 不再出 chunk
 - 默认端口从 47831/47832/47833 迁到 **17831/17832/17833**（本机 45000–48999 被 WSL/Hyper-V 预约占用）；启动器仍保留动态回退
 
+## 单文件 exe 缓存修复（2026-12-15）
+
+- 问题：单文件 exe 以固定目录 `%APPDATA%\OCBot\app\0.1.0` 缓存解压内容，且启动器会复用任意占用 17832 的旧引擎；新构建仍命中旧缓存/旧进程，导致界面、图标、无控制台等更新不生效
+- 修复：构建期生成 `build-id`（引擎与 UI 内容哈希 + 构建标识），单文件解压到 `app\<version>-<build-id>`；旧版本目录清理；启动器读取 `/healthz` 的 `build` 字段，只有同一构建才复用已有引擎，否则使用新端口启动
+- 引擎 `/healthz` 返回 `build`；启动器传入 `OCBOT_BUILD_ID`
+- 已清理旧 `app\0.1.0` 缓存与旧进程；实测新单文件 exe 解压到带 build-id 的新目录，UI 无自建工具栏、含 favicon、healthz build 匹配
+
 ## 本轮验收（2026-12-15 第二轮）
 
 - 移除全部自建悬浮/头部入口；终端与文件回到 DS Bot 原生右侧工作区（`/files`、`/terminal`、`+` 菜单），定时任务回到原生 设置→团队→定时任务 / Bot 设置卡片 / 输入框 `+` 菜单

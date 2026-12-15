@@ -56,6 +56,9 @@ if (-not (Test-Path (Join-Path $ui "index.html"))) { throw "ui/dist is missing; 
 Build-Engine
 if (-not (Test-Path (Join-Path $root "dist/ocbot-engine.exe"))) { throw "ocbot-engine.exe is missing" }
 
+$buildId = $version + "-" + (Get-Date -Format 'yyyyMMddHHmmss') + "-" + ((Get-FileHash (Join-Path $root "dist/ocbot-engine.exe") -Algorithm SHA256).Hash.Substring(0, 8).ToLower())
+$env:OCBOT_BUILD_ID = $buildId
+
 if ($Embedded) {
   $uiZip = Join-Path $root "dist/ui-embed.zip"
   Remove-Item $uiZip -ErrorAction SilentlyContinue
@@ -77,6 +80,7 @@ if ($Embedded) {
   } finally {
     Remove-Item Env:OCBOT_EMBED_ENGINE -ErrorAction SilentlyContinue
     Remove-Item Env:OCBOT_EMBED_UI_ZIP -ErrorAction SilentlyContinue
+    Remove-Item Env:OCBOT_BUILD_ID -ErrorAction SilentlyContinue
   }
   return
 }
@@ -88,6 +92,7 @@ try {
   if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
 } finally { Pop-Location }
 
+Remove-Item Env:OCBOT_BUILD_ID -ErrorAction SilentlyContinue
 Write-Host "assembling $out"
 # A running copy holds ocbot-engine.exe open; stop only the packaged one.
 Get-CimInstance Win32_Process -Filter "Name='ocbot-engine.exe'" -ErrorAction SilentlyContinue |

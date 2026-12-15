@@ -31,6 +31,9 @@ const READY_TIMEOUT: Duration = Duration::from_secs(1800);
 // Empty in normal builds; filled by build.rs when the embed feature is on.
 static EMBEDDED_ENGINE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/engine.bin"));
 static EMBEDDED_UI: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ui.zip"));
+const BUILD_ID_RAW: &str = include_str!(concat!(env!("OUT_DIR"), "/build-id.txt"));
+
+fn build_id() -> &'static str { BUILD_ID_RAW.trim() }
 
 const SPLASH_HTML: &str = r#"<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>OC Bot</title>
@@ -110,12 +113,14 @@ tick();
 // version under <APPDATA>\OCBot\app\<version> and return the paths to use.
 fn materialize_embedded(data_dir: &PathBuf) -> Option<(PathBuf, PathBuf)> {
   if EMBEDDED_ENGINE.is_empty() || EMBEDDED_UI.is_empty() { return None; }
-  let app_dir = data_dir.join("app").join(VERSION);
+  let safe_id: String = build_id().chars().filter(|c| c.is_ascii_alphanumeric()).take(18).collect();
+  let folder = if safe_id.is_empty() { VERSION.to_string() } else { format!("{VERSION}-{safe_id}") };
+  let app_dir = data_dir.join("app").join(&folder);
   let engine = app_dir.join("ocbot-engine.exe");
   let resources = app_dir.join("resources");
   let ui_dir = resources.join("ui");
   let marker = app_dir.join("ready");
-  if marker.is_file() && engine.is_file() && ui_dir.join("index.html").is_file() {
+  if marker.is_file() && marker_content(&marker) == build_id() && engine.is_file() && ui_dir.join("index.html").is_file() {
     return Some((engine, ui_dir));
   }
   log_line("unpacking embedded engine and UI");
@@ -170,8 +175,33 @@ fn materialize_embedded(data_dir: &PathBuf) -> Option<(PathBuf, PathBuf)> {
     log_line("embedded UI did not extract");
     return None;
   }
-  let _ = std::fs::write(&marker, VERSION);
+  let _ = std::fs::write(&marker, build_id());
+  // Old extracted versions are best-effort cleanup; a running old engine keeps its exe.
+  if let Ok(entries) = std::fs::read_dir(data_dir.join("app")) {
+    for entry in entries.flatten() {
+      if entry.file_name().to_string_lossy() == folder { continue }
+      let _ = std::fs::remove_dir_all(entry.path());
+    }
+  }
   Some((engine, ui_dir))
+}
+
+fn marker_content(path: &PathBuf) -> String {
+  std::fs::read_to_string(path).unwrap_or_default().trim().to_string()
+}
+
+// Read the engine's /healthz body to see which build is listening on a port.
+fn healthz_build(port: u16) -> Option<String> {
+  use std::io::{Read, Write};
+  let addr = SocketAddr::from(([127, 0, 0, 1], port));
+  let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(250)).ok()?;
+  let _ = stream.set_read_timeout(Some(Duration::from_millis(600)));
+  let _ = stream.set_write_timeout(Some(Duration::from_millis(600)));
+  let request = format!("GET /healthz HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+  stream.write_all(request.as_bytes()).ok()?;
+  let mut text = String::new();
+  stream.read_to_string(&mut text).ok()?;
+  json_string(&text, "build")
 }
 
 fn runtime_installed(data_dir: &PathBuf) -> bool {
@@ -456,6 +486,7 @@ fn start_engine(engine: &PathBuf, data_dir: &PathBuf, ui_dir: &PathBuf, port: u1
         .env("OCBOT_LOG_FILE", data_dir.join("engine.log"))
         // The engine reports this version in its update check.
         .env("OCBOT_VERSION", VERSION)
+        .env("OCBOT_BUILD_ID", build_id())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -524,9 +555,14 @@ fn main() {
     let _ = std::fs::create_dir_all(&data_dir);
     log_line(&format!("version {VERSION}"));
 
-    // Reuse an engine recorded by the previous run, or the preferred port.
-    let reused = previous_port(&data_dir).filter(|port| port_open(*port)).or_else(|| {
-        if port_open(PORT) { Some(PORT) } else { None }
+    // Unpack the embedded payload first so a new exe never reuses an older build.
+    let embedded = materialize_embedded(&data_dir);
+
+    // Reuse an engine recorded by the previous run, or the preferred port, but only when
+    // it is the same build; an older engine must not hide an updated UI/engine.
+    let same_build = |port: u16| healthz_build(port).map(|build| build == build_id()).unwrap_or(false);
+    let reused = previous_port(&data_dir).filter(|port| port_open(*port) && same_build(*port)).or_else(|| {
+        if port_open(PORT) && same_build(PORT) { Some(PORT) } else { None }
     });
 
     if let Some(port) = reused {
@@ -537,8 +573,6 @@ fn main() {
         check_update(data_dir);
         return;
     }
-
-    let embedded = materialize_embedded(&data_dir);
     let engine = embedded.as_ref().map(|(engine, _)| engine.clone()).or_else(|| {
         first_existing(&[
             dir.join("ocbot-engine.exe"),

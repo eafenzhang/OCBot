@@ -122,6 +122,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\smoke.ps1 -Payload d
 
 - Edge 是 Windows 自带的；没有做 Chromium 自带。
 - 程序没有托盘图标，窗口关闭后引擎按空闲退出。
-- 单文件 exe 首次运行会解压内嵌引擎/UI 到 `%APPDATA%\OCBot\app\<version>`，只解压一次。
+- 单文件 exe 首次运行会解压内嵌引擎/UI 到 `%APPDATA%\OCBot\app\<version>-<build-id>`，只解压一次；build-id 由构建生成，旧缓存不会被新 exe 复用。
+- 启动器通过 `/healthz` 的 `build` 字段确认正在运行的引擎与当前构建一致才复用，否则选择新端口启动。
 - 更新：启动器后台检查/下载/校验暂存，关于页可检查更新与配置更新源，`apply-update.ps1` 应用。
 - 完整版与精简版可以装在同一台机器上，但共用端口 17832，不要同时启动。
