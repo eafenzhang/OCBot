@@ -171,9 +171,11 @@ export function createSchedules({ team, opencode, log }) {
   async function run(body) {
     const id = String(body.id ?? '').trim()
     if (id === '') throw invalid('No such task')
-    if (body.dryRun === true) return { outcome: 'noop', summary: 'Dry run is not supported here' }
+    if (body.dryRun === true) {
+      return { result: { outcome: 'noop', summary: 'Dry run is not supported here' }, view: await view() }
+    }
     await opencode.automationAction(id, 'run')
-    return { outcome: 'triggered', summary: 'Started' }
+    return { result: { outcome: 'triggered', summary: 'Started' }, view: await view() }
   }
 
   return { view, create, remove, pause, run }

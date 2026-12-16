@@ -90,6 +90,8 @@ export function ocbotFeatures({ featuresPath }) {
         out = enhanceTeamActions(code, file, missing)
       } else if (file.endsWith('/ds-bot/src/client/group-settings.js')) {
         out = enhanceGroupTodos(code, file, missing)
+      } else if (file.endsWith('/ds-bot/src/client/schedules.js')) {
+        out = enhanceSchedules(code, file, missing)
       }
 
       // No DSH engine: none of its settings sections has data behind it.
@@ -211,6 +213,20 @@ function enhanceGroupTodos(code, file, missing) {
     "      : null,",
   ].join('\n')
   return code.replace(anchor, form + "\n" + anchor)
+}
+
+// Prompt tasks can run now and show their last run summary on the native task row.
+function enhanceSchedules(code, file, missing) {
+  let out = code
+  const replace = (anchor, next, label) => {
+    if (!out.includes(anchor)) missing(label, file)
+    out = out.replace(anchor, next)
+  }
+  replace("if (readOnly || !isScript || running || typeof actions.scheduleRun !== 'function') return", "if (readOnly || running || typeof actions.scheduleRun !== 'function') return", 'schedule run guard')
+  replace("isScript && typeof actions.scheduleRun === 'function' ? h('button', {", "typeof actions.scheduleRun === 'function' ? h('button', {", 'schedule run button')
+  replace("'aria-label': t('Run check now'), title: t('Run check now'), onClick: runNow,", "'aria-label': isScript ? t('Run check now') : 'Run now', title: isScript ? t('Run check now') : 'Run now', onClick: runNow,", 'schedule run labels')
+  replace("        : (task.prompt && task.prompt !== task.title ? h('span', { className: 'bt-task-prompt', 'data-open': expanded || undefined }, task.prompt) : null)),", "        : h(Fragment, null, task.prompt && task.prompt !== task.title ? h('span', { className: 'bt-task-prompt', 'data-open': expanded || undefined }, task.prompt) : null, task.lastSummary ? h('span', { className: 'bt-set-hint' }, (task.lastRunAt ? new Date(task.lastRunAt).toLocaleString(dateLocale()) + ' · ' : '') + task.lastSummary) : null)),", 'schedule last summary')
+  return out
 }
 
 // Inserts the removed-page set before `anchor` and appends a filter to the array literal

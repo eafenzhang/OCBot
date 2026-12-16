@@ -112,3 +112,9 @@ opencode 还没入口的：会话收件箱、上下文用量/指令、文件写�
 - 托盘：TaskbarCreated 重挂图标、按系统小图标尺寸提取高 DPI 图标
 
 仍待做：真实模型完整会话的 Changes/Context 端到端验收与视觉截图；定时任务对 prompt 任务显示最近运行摘要/支持立即运行（后端已有 last* 字段）；其余见前文 P2/P3。
+
+## 十、2026-12-16 第四批执行结果
+
+- 定时任务提示词任务：显示上次运行摘要，并支持立即运行（`schedule-run` 返回 `{result, view}`）
+- 真实模型端到端验收通过：写文件成功、会话 SSE 含 `workspace/changes`、`run-stats` 上下文桶 6 个、`session-controls` 返回压力与 System/Tools/Messages 分解、`permission-list` 正常
+- 剩余：新 UI 的人工截图验收、后台任务取消 UI、P2/P3 项

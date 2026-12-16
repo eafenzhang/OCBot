@@ -14,6 +14,12 @@
 | 未对接（返回 `bot/not-implemented`） | 77 |
 | 引擎自定义扩展端点 | 35+ |
 
+## 2026-12-16 第四批：定时任务提示词任务与真实模型验收
+
+- **定时任务 prompt 任务**：构建期增强 `schedules.js`，非脚本任务也显示「立即运行」按钮与最近运行摘要（带上次运行时间）；引擎 `schedule-run` 返回 `{ result, view }` 与脚本任务一致的形状，触发后界面刷新任务状态。
+- **真实模型端到端验收（已执行）**：临时数据目录启动源引擎，通过 `opencode-go/deepseek-v4.1-flash` 发送带写文件指令的消息，模型创建 `ocbot-e2e.txt` 并回复 done；`run-stats` 返回 6 个上下文桶，`session-controls` 返回上下文压力与 System/Tools/Messages 分解；会话 SSE 快照包含 `workspace/changes` 事件；`permission-list` 正常返回。说明真实会话路径的 Changes 事件、上下文计量与写文件流程已打通。
+- 仍待人工视觉验收：新增弹窗/角色卡片的截图检查（文件编辑框、MCP/权限卡片、技能菜单、群待办输入框、ContextMeter 弹层）。
+
 ## 2026-12-16 再追加：文件编辑、技能、群待办、权限规则、托盘加固
 
 - **Files 文件编辑**：构建期增强 `file-preview.js`，文本/代码/Markdown 等可复制且未截断的文件在预览栏新增「编辑」按钮，弹出模态文本编辑框；Ctrl+S 保存、Esc/取消关闭，保存调用 `workspace-write` 后触发原有 `onReload` 重新读取；错误在弹窗内显示。

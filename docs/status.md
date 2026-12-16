@@ -76,6 +76,11 @@
 - 关于页权限规则卡片（permission-list/permission-delete，二次确认撤销）
 - 托盘支持 TaskbarCreated 重挂与高 DPI 小图标提取
 
+## 第四批接入（2026-12-16）
+
+- 定时任务提示词任务显示最近运行摘要并支持立即运行，引擎 schedule-run 返回 {result, view}
+- 真实模型 E2E 通过：写文件、Changes 事件、上下文桶/压力分解、权限列表接口
+
 ## 已知问题
 
 | 问题 | 影响 | 位置 |
