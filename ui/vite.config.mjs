@@ -35,7 +35,22 @@ export default ({
     outDir: resolve(here, 'dist'),
     emptyOutDir: true,
   },
+  resolve: {
+    ...(base.resolve ?? {}),
+    dedupe: ['react', 'react-dom'],
+    alias: {
+      ...(base.resolve && !Array.isArray(base.resolve.alias) && base.resolve.alias ? base.resolve.alias : {}),
+      react: resolve(upstreamApp, 'node_modules/react'),
+    },
+  },
   plugins: [
+    {
+      name: 'ocbot-tools-page',
+      enforce: 'pre',
+      resolveId(id) {
+        if (id === 'ocbot-tools-page') return resolve(here, 'src', 'ocbot-tools-page.js')
+      },
+    },
     // Runs first: it rewrites upstream modules before any other plugin sees them.
     ocbotFeatures({ featuresPath: resolve(here, 'features.json') }),
     ...(base.plugins ?? []),

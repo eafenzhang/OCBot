@@ -223,3 +223,17 @@
 - 新增引擎 `artifacts-list`（opencode `/experimental/artifacts`）、`blobs-list`（`/experimental/blob`）与 `blob-read`（读取 blob 内容并返回 data URL，限制 4 MB）。
 - 关于页新增「产物与媒体」卡片：列出 artifacts（标题/provider/可见性，可打开链接）和 media blobs（名称、MIME、大小、图片尺寸），图片最多 12 个缩略图预览，任意 blob 可点击下载。
 - 实测：临时源引擎返回 20 个媒体 blob，`blob-read` 读取 PNG 成功并返回 data URL；浏览器关于页卡片渲染正常、无控制台错误。
+
+## 2026-12-16 第八批：按 DS Bot 布局收敛设置页
+
+- **关于 OC Bot 页恢复 DS Bot 原生布局**：只保留 OC Bot 更新检查/更新源 + DS Bot 原生 Hero / Links；移除所有自定义工具卡片、用量摘要、自启动、配额/技能/MCP 行与会话备份。
+- **新增设置页「工具 → OC Bot Tools」**（复用 DS Bot Settings 的 Tools 分组与原生设置样式类，独立 React 页面 `ui/src/ocbot-tools-page.js`）：
+  - MCP 服务器管理（添加/更新/连接/断开/删除）
+  - 仓库（分支、review base、工作区改动、初始化）
+  - 后台任务（列表/取消）
+  - 产物与媒体（artifacts、blob 缩略图与下载）
+  - 会话指令条目
+  - 会话备份（导出/导入）
+  - 已保存权限规则
+  - 启动（开机自启）
+- 浏览器实测：关于页只显示更新与原生链接；工具页所有区块正常渲染、无控制台错误。

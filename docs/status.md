@@ -106,6 +106,11 @@
 
 - 关于页「产物与媒体」卡片：artifacts / blobs 列表、图片缩略图预览与下载（artifacts-list/blobs-list/blob-read）
 
+## 第八批：设置页按 DS Bot 布局整理
+
+- 关于 OC Bot 页清理为 DS Bot 原生布局（更新 + 链接）
+- 自定义工具集中到 Settings → Tools → OC Bot Tools 原生样式页面
+
 ## 已知问题
 
 | 问题 | 影响 | 位置 |

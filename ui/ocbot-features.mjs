@@ -32,6 +32,9 @@ export function ocbotFeatures({ featuresPath }) {
       let out = null
       if (file.endsWith('/app/ui/src/settings-pages-lazy.js')) {
         out = stubLazyExports(code, removedComponents, file, missing)
+        const capabilityAnchor = "export const CapabilitiesPage = lazyPage(\n  () => import('../../../ds-bot/src/client/capability-settings.js'),\n  'CapabilitiesPage',\n  { chunkPattern: /\\/capability-settings(?:-[^/?#]+)?\\.js(?:$|[?#])/i },\n)"
+        if (!out.includes(capabilityAnchor)) missing('CapabilitiesPage lazy export', file)
+        out = out.replace(capabilityAnchor, "export const CapabilitiesPage = lazyPage(\n  () => import('ocbot-tools-page'),\n  'CapabilitiesPage',\n  { chunkPattern: /\\/ocbot-tools-page(?:-[^/?#]+)?\\.js(?:$|[?#])/i },\n)")
       } else if (file.endsWith('/ds-bot/src/client/settings.js')) {
         out = filterList(code, 'const NAV_GROUPS = [', removedPages, file, missing,
           'group', '.map((group) => ({ ...group, pages: group.pages.filter(([page]) => !__ocbotRemovedPages.has(page)) })).filter((group) => group.pages.length > 0)')
@@ -98,9 +101,13 @@ export function ocbotFeatures({ featuresPath }) {
 
       // No DSH engine: none of its settings sections has data behind it.
       if (file.endsWith('/ds-bot/src/client/settings.js')) {
-        const src = out ?? code
+        let src = out ?? code
         const anchor = 'const extra = dshPages(dsh)'
-        if (src.includes(anchor)) out = src.replace(anchor, 'const extra = []')
+        if (src.includes(anchor)) src = src.replace(anchor, 'const extra = []')
+        const toolsPages = "    pages: [['computer', 'Computer use'], ['browser', 'Browser'], ['web-search', 'Web search'], ['capabilities', 'Capabilities'], ['secrets', 'Secrets']],"
+        if (!src.includes(toolsPages)) missing('Tools nav pages', file)
+        src = src.replace(toolsPages, "    pages: [['capabilities', 'OC Bot Tools']],")
+        out = src
       }
 
       // The product is OC Bot; upstream names itself in user-facing strings only.
