@@ -194,11 +194,13 @@ function RepositorySection() {
   const [base, setBase] = useState(null)
   const [files, setFiles] = useState([])
   const [status, setStatus] = useState('')
+  const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [confirming, setConfirming] = useState(false)
 
   const load = useCallback(async () => {
-    setStatus(label('读取中…', 'Loading…'))
+    setLoading(true)
+    setStatus('')
     try {
       const answer = await call('vcs-info')
       if (answer?.ok !== true) throw new Error(answer?.error?.message || label('读取失败', 'Could not read repository'))
@@ -215,6 +217,8 @@ function RepositorySection() {
       setStatus('')
     } catch (failure) {
       setStatus(errorText(failure, label('读取失败', 'Could not read repository')))
+    } finally {
+      setLoading(false)
     }
   }, [])
   useEffect(() => { void load() }, [load])
@@ -244,7 +248,7 @@ function RepositorySection() {
     : files.slice(0, 30).map((file) => h('div', { key: file.file, className: 'bt-set-row' },
         h('div', { className: 'bt-set-copy' }, h('span', { style: { fontFamily: 'Consolas, monospace', fontSize: '12px' } }, file.file)),
         h('span', { className: 'bt-set-hint' }, (file.status || '') + ' +' + (file.additions || 0) + ' -' + (file.deletions || 0))))
-  const body = !info
+  const body = !info || loading
     ? null
     : !info.branch
       ? h('div', { className: 'bt-set-row' }, h('span', { className: 'bt-set-hint' }, status), h(Btn, { primary: true, disabled: busy, onClick: () => void init() }, confirming ? label('再点一次初始化', 'Click again to initialize') : label('初始化仓库', 'Initialize repository')))
@@ -252,9 +256,11 @@ function RepositorySection() {
   return h(Section, { title: label('仓库', 'Repository'), action: h(Btn, { onClick: () => void load(), disabled: busy }, label('刷新', 'Refresh')) },
     h(Row, {
       label: info?.directory || label('工作目录', 'Workspace'),
-      hint: info?.branch
-        ? label('分支：', 'Branch: ') + info.branch + (base ? ' · ' + label('对比基线：', 'base: ') + (base.name || base.ref || '') : '')
-        : label('当前目录还不是 Git 仓库。', 'This folder is not a Git repository yet.'),
+      hint: loading && !info
+        ? label('读取中…', 'Loading…')
+        : info?.branch
+          ? label('分支：', 'Branch: ') + info.branch + (base ? ' · ' + label('对比基线：', 'base: ') + (base.name || base.ref || '') : '') + (loading ? ' · ' + label('读取中…', 'Loading…') : '')
+          : label('当前目录还不是 Git 仓库。', 'This folder is not a Git repository yet.'),
       stack: true,
     }),
     body,
