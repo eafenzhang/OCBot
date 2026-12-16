@@ -271,3 +271,9 @@
 - 图标改为直接取用 OpenCode Rune 安装目录的 notification-icon.png，重新生成多尺寸 ICO（含 24/30/36/42 等任务栏/DPI 尺寸）与 UI 图标资源。
 - 启动器在打开 Edge 应用窗口后通过 WM_SETICON 设置按窗口 DPI 尺寸加载的图标，解决 Edge 使用 favicon 缩放导致任务栏图标模糊的问题。
 - 这些改动随 0.1.3 一起发布。
+
+## 2026-12-16 第十四批：修复发送误报连接中断
+
+- DS Bot 的 send 接口要求成功时返回布尔 true；引擎原先返回 {sessionId, messageId}，被客户端判定为「等待响应时连接中断/尚未确认是否送达」。
+- 群聊与普通会话的 send 均改为返回 true；实测 send 约 39ms 返回 {"ok":true,"value":true}。
+- 版本号升级到 0.1.4。

@@ -569,7 +569,7 @@ export function createHandlers(ctx) {
         const reply = String(body.text ?? '').trim()
         if (reply === '') return fail('Nothing to send', 'bot/invalid')
         rooms.start(room.id, reply)
-        return { sessionId: room.id, messageId: null }
+        return true
       }
       const text = typeof body.text === 'string' ? body.text.trim() : ''
       if (!sessionId) return fail('No session to send to', 'bot/not-found')
@@ -605,9 +605,10 @@ export function createHandlers(ctx) {
       const prompt = { text }
       if (attached.length > 0) prompt.files = attached.map((entry) => staged.promptFile(entry))
       if (typeof body.requestId === 'string' && body.requestId !== '') prompt.id = promptMessageId(body.requestId)
-      const answer = await opencode.prompt(sessionId, prompt)
+      await opencode.prompt(sessionId, prompt)
       for (const entry of attached) void staged.release(entry.id)
-      return { sessionId, messageId: answer?.data?.id ?? null }
+      // DS Bot treats anything but boolean true as an unconfirmed delivery.
+      return true
     }],
 
     ['stop-chat', async (body) => {
