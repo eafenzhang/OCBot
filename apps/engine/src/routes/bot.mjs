@@ -45,6 +45,7 @@ export const MVP_ENDPOINTS = new Set([
   'section-save', 'section-order', 'section-delete',
   'avatar-library', 'avatar-import', 'avatar-delete', 'avatar',
   'permission-list', 'permission-delete', 'job-list', 'job-cancel', 'session-compact', 'vcs-base', 'vcs-diff', 'vcs-init',
+  'artifacts-list', 'blobs-list', 'blob-read',
   'mcp-list', 'mcp-save', 'mcp-delete', 'mcp-connect', 'mcp-disconnect',
   'session-export', 'session-import', 'vcs-info', 'worktree-list', 'worktree-create', 'worktree-remove', 'worktree-switch',
   'automation-list', 'automation-create', 'automation-update', 'automation-delete', 'automation-action',
@@ -1478,6 +1479,64 @@ export function createHandlers(ctx) {
     ['section-delete', async (body) => {
       sections.remove(String(body?.id ?? ''))
       return Array.isArray(team.state.sections) ? team.state.sections : []
+    }],
+
+    // Stored artifacts and media blobs from opencode (list plus small preview reads).
+    ['artifacts-list', async (body) => {
+      const sessionId = typeof body?.sessionId === 'string' && body.sessionId !== '' ? body.sessionId : undefined
+      const query = sessionId === undefined ? '' : '?sessionID=' + encodeURIComponent(sessionId)
+      const raw = await opencode.request('/experimental/artifacts' + query).catch(() => undefined)
+      const list = Array.isArray(raw?.data) ? raw.data : (Array.isArray(raw) ? raw : [])
+      return {
+        artifacts: (Array.isArray(list) ? list : []).map((entry) => ({
+          id: String(entry?.id ?? ''),
+          provider: String(entry?.provider ?? ''),
+          sessionId: String(entry?.sessionID ?? ''),
+          title: String(entry?.title ?? ''),
+          entry: String(entry?.entry ?? ''),
+          url: String(entry?.url ?? ''),
+          visibility: String(entry?.visibility ?? ''),
+          createdAt: Number(entry?.time?.created) || 0,
+          updatedAt: Number(entry?.time?.updated) || 0,
+        })).filter((entry) => entry.id !== ''),
+      }
+    }],
+    ['blobs-list', async (body) => {
+      const params = []
+      if (typeof body?.sessionId === 'string' && body.sessionId !== '') params.push('sessionID=' + encodeURIComponent(body.sessionId))
+      if (typeof body?.mime === 'string' && body.mime !== '') params.push('mime=' + encodeURIComponent(body.mime))
+      if (Number.isInteger(body?.limit)) params.push('limit=' + encodeURIComponent(String(Math.min(100, Math.max(1, body.limit)))))
+      const query = params.length === 0 ? '' : '?' + params.join('&')
+      const raw = await opencode.request('/experimental/blob' + query).catch(() => undefined)
+      const list = Array.isArray(raw?.data) ? raw.data : (Array.isArray(raw) ? raw : [])
+      return {
+        blobs: (Array.isArray(list) ? list : []).map((entry) => ({
+          id: String(entry?.id ?? ''),
+          type: String(entry?.type ?? 'file'),
+          mime: String(entry?.mime ?? ''),
+          bytes: Number(entry?.bytes) || 0,
+          name: typeof entry?.name === 'string' && entry.name !== '' ? entry.name : '',
+          sessionId: typeof entry?.sessionID === 'string' ? entry.sessionID : '',
+          createdAt: Number(entry?.time?.created) || 0,
+          updatedAt: Number(entry?.time?.updated) || 0,
+          ...(entry?.size && typeof entry.size === 'object' && Number(entry.size.width) > 0 && Number(entry.size.height) > 0
+            ? { width: Number(entry.size.width), height: Number(entry.size.height) }
+            : {}),
+          ...(Number.isFinite(Number(entry?.durationMs)) ? { durationMs: Number(entry.durationMs) } : {}),
+        })).filter((entry) => entry.id !== ''),
+      }
+    }],
+    ['blob-read', async (body) => {
+      const id = String(body?.id ?? '').trim()
+      if (id === '') return fail('Missing blob id', 'bot/invalid')
+      const content = await opencode.blobContent(id)
+      if (content.bytes.length > 4 * 1024 * 1024) return fail('Blob is too large to preview', 'bot/invalid')
+      return {
+        id,
+        mime: content.mime,
+        bytes: content.bytes.length,
+        dataUrl: 'data:' + content.mime + ';base64,' + content.bytes.toString('base64'),
+      }
     }],
 
     // Background jobs (shell/subagent/image/video/codemode) listed and cancelled from About.

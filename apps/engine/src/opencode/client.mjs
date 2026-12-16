@@ -150,6 +150,27 @@ export function createOpencodeClient({ url, auth }) {
       return answer?.data ?? answer
     },
     fsWrite: (body) => request('/experimental/fs/write', { method: 'POST', body }),
+    blobContent: async (id) => {
+      let response
+      try {
+        response = await fetch(`${base}/experimental/blob/${encodeURIComponent(id)}/content`, {
+          headers: auth ? { authorization: auth } : {},
+        })
+      } catch (error) {
+        throw Object.assign(new Error('opencode is unreachable'), { code: 'opencode/network', cause: error })
+      }
+      if (!response.ok) {
+        const detail = await response.text().catch(() => '')
+        throw Object.assign(new Error(`opencode GET blob content -> ${response.status}`), {
+          code: response.status >= 500 ? 'opencode/network' : 'opencode/http',
+          status: response.status,
+          detail,
+        })
+      }
+      const mime = (response.headers.get('content-type') || 'application/octet-stream').split(';')[0].trim()
+      const bytes = Buffer.from(await response.arrayBuffer())
+      return { mime, bytes }
+    },
     events: (signal) => fetch(`${base}/event`, {
       headers: { accept: 'text/event-stream', ...(auth ? { authorization: auth } : {}) },
       signal,

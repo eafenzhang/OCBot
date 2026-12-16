@@ -102,6 +102,10 @@
 - 一键构建脚本 `scripts/package-three.ps1` 会在安装包编译后清理中间目录/zip/旧文件
 - 任务栏图标清晰度：新增 SVG + 32/48/64 PNG + 10 尺寸 ICO，favicon 链接带 `?v=4` 破缓存
 
+## 第七批接入（2026-12-16）
+
+- 关于页「产物与媒体」卡片：artifacts / blobs 列表、图片缩略图预览与下载（artifacts-list/blobs-list/blob-read）
+
 ## 已知问题
 
 | 问题 | 影响 | 位置 |

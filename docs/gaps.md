@@ -217,3 +217,9 @@
 ### 2026-12-16 交付产物收敛
 
 - 用户要求 `dist/` 只构建并保留 3 个版本：`OCBot-Setup-0.1.0.exe`、`OCBot-Standalone-0.1.0.exe`、`OCBot-Standalone-Setup-0.1.0.exe`。新增 `scripts/package-three.ps1` 自动完成并清理中间产物。
+
+## 2026-12-16 第七批：产物与媒体浏览器
+
+- 新增引擎 `artifacts-list`（opencode `/experimental/artifacts`）、`blobs-list`（`/experimental/blob`）与 `blob-read`（读取 blob 内容并返回 data URL，限制 4 MB）。
+- 关于页新增「产物与媒体」卡片：列出 artifacts（标题/provider/可见性，可打开链接）和 media blobs（名称、MIME、大小、图片尺寸），图片最多 12 个缩略图预览，任意 blob 可点击下载。
+- 实测：临时源引擎返回 20 个媒体 blob，`blob-read` 读取 PNG 成功并返回 data URL；浏览器关于页卡片渲染正常、无控制台错误。

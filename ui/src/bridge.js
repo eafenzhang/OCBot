@@ -599,6 +599,175 @@ try {
   else start()
 } catch { /* extras are optional */ }
 
+// Artifacts and media blobs on the About page: list, image thumbnails and downloads.
+try {
+  const ZH = (navigator.language || '').toLowerCase().startsWith('zh')
+  const callBot = async (endpoint, payload = {}) => {
+    const response = await fetch('/api/bot', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ endpoint, payload }),
+    })
+    return response.json()
+  }
+  const sizeText = (bytes) => {
+    const n = Number(bytes) || 0
+    if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB'
+    if (n >= 1024) return (n / 1024).toFixed(1) + ' KB'
+    return n + ' B'
+  }
+  let card = null
+  function buildCard() {
+    const wrap = document.createElement('div')
+    wrap.setAttribute('data-ocbot-media', '')
+    wrap.style.cssText = 'margin:12px 0 8px;padding:12px 14px;border:1px solid rgba(128,128,128,.28);border-radius:10px;font-size:13px'
+    const head = document.createElement('div')
+    head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px'
+    const title = document.createElement('div')
+    title.textContent = ZH ? '产物与媒体' : 'Artifacts & media'
+    title.style.cssText = 'color:var(--ds-text-secondary,#8a8a8a)'
+    const refresh = document.createElement('button')
+    refresh.type = 'button'
+    refresh.className = 'bt-soft bt-soft-sm'
+    refresh.textContent = ZH ? '刷新' : 'Refresh'
+    head.append(title, refresh)
+    const artifactsTitle = document.createElement('div')
+    artifactsTitle.style.cssText = 'font-size:12px;opacity:.75;margin:2px 0 4px'
+    const artifactsList = document.createElement('div')
+    artifactsList.style.cssText = 'display:flex;flex-direction:column;gap:4px;margin-bottom:8px'
+    const blobsTitle = document.createElement('div')
+    blobsTitle.style.cssText = 'font-size:12px;opacity:.75;margin:2px 0 4px'
+    const blobsList = document.createElement('div')
+    blobsList.style.cssText = 'display:flex;flex-direction:column;gap:4px;max-height:220px;overflow:auto'
+    const note = document.createElement('div')
+    note.style.cssText = 'font-size:12px;opacity:.7;margin-top:6px'
+    note.textContent = ZH ? '来自 opencode artifacts / blob 存储；图片可预览，点击下载。' : 'From opencode artifacts and blob storage; images preview and files download.'
+    const downloadBlob = async (blob, rowNote) => {
+      rowNote.textContent = ZH ? '读取中…' : 'Loading…'
+      try {
+        const answer = await callBot('blob-read', { id: blob.id })
+        if (answer?.ok !== true) throw new Error(answer?.error?.message || (ZH ? '读取失败' : 'Could not read blob'))
+        const link = document.createElement('a')
+        link.href = answer.value.dataUrl
+        link.download = blob.name || blob.id
+        document.body.append(link)
+        link.click()
+        link.remove()
+        rowNote.textContent = ''
+      } catch (failure) {
+        rowNote.textContent = failure?.message || (ZH ? '读取失败' : 'Could not read blob')
+      }
+    }
+    const renderArtifacts = (items) => {
+      artifactsTitle.textContent = (ZH ? '产物' : 'Artifacts') + ' · ' + (Array.isArray(items) ? items.length : 0)
+      artifactsList.textContent = ''
+      if (!Array.isArray(items) || items.length === 0) {
+        const empty = document.createElement('div')
+        empty.style.cssText = 'font-size:12px;opacity:.65'
+        empty.textContent = ZH ? '还没有产物。' : 'No artifacts yet.'
+        artifactsList.append(empty)
+        return
+      }
+      for (const item of items.slice(0, 20)) {
+        const row = document.createElement('div')
+        row.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap'
+        const name = document.createElement('span')
+        name.textContent = (item.title || item.id) + (item.provider ? ' · ' + item.provider : '') + (item.visibility ? ' · ' + item.visibility : '')
+        name.style.cssText = 'flex:1;min-width:120px;word-break:break-word'
+        row.append(name)
+        if (typeof item.url === 'string' && item.url !== '') {
+          const open = document.createElement('a')
+          open.href = item.url
+          open.target = '_blank'
+          open.rel = 'noopener noreferrer'
+          open.className = 'bt-soft bt-soft-sm'
+          open.textContent = ZH ? '打开' : 'Open'
+          row.append(open)
+        }
+        artifactsList.append(row)
+      }
+    }
+    const renderBlobs = (items) => {
+      blobsTitle.textContent = (ZH ? '媒体' : 'Media') + ' · ' + (Array.isArray(items) ? items.length : 0)
+      blobsList.textContent = ''
+      if (!Array.isArray(items) || items.length === 0) {
+        const empty = document.createElement('div')
+        empty.style.cssText = 'font-size:12px;opacity:.65'
+        empty.textContent = ZH ? '还没有媒体文件。' : 'No media blobs yet.'
+        blobsList.append(empty)
+        return
+      }
+      let imagePreviews = 0
+      for (const blob of items.slice(0, 30)) {
+        const row = document.createElement('div')
+        row.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap'
+        const isImage = String(blob.mime || '').startsWith('image/')
+        if (isImage && imagePreviews < 12 && (blob.bytes || 0) <= 1024 * 1024) {
+          imagePreviews += 1
+          const thumb = document.createElement('img')
+          thumb.alt = ''
+          thumb.style.cssText = 'width:40px;height:40px;object-fit:cover;border-radius:6px;border:1px solid rgba(128,128,128,.25);background:rgba(128,128,128,.12)'
+          row.append(thumb)
+          void callBot('blob-read', { id: blob.id }).then((answer) => {
+            if (answer?.ok === true && answer.value?.dataUrl) thumb.src = answer.value.dataUrl
+            else thumb.remove()
+          }).catch(() => thumb.remove())
+        }
+        const text = document.createElement('span')
+        const dims = blob.width && blob.height ? ' · ' + blob.width + '×' + blob.height : ''
+        text.textContent = (blob.name || blob.type || 'blob') + ' · ' + (blob.mime || '') + ' · ' + sizeText(blob.bytes) + dims
+        text.style.cssText = 'flex:1;min-width:140px;word-break:break-word;font-size:12px'
+        const rowNote = document.createElement('span')
+        rowNote.style.cssText = 'font-size:12px;opacity:.7'
+        const download = document.createElement('button')
+        download.type = 'button'
+        download.className = 'bt-soft bt-soft-sm'
+        download.textContent = ZH ? '下载' : 'Download'
+        download.onclick = () => { download.disabled = true; void downloadBlob(blob, rowNote).finally(() => { download.disabled = false }) }
+        row.append(text, rowNote, download)
+        blobsList.append(row)
+      }
+    }
+    const reload = async () => {
+      refresh.disabled = true
+      note.textContent = ZH ? '读取中…' : 'Loading…'
+      try {
+        const [artifacts, blobs] = await Promise.all([callBot('artifacts-list'), callBot('blobs-list', { limit: 50 })])
+        renderArtifacts(artifacts?.ok === true ? artifacts.value?.artifacts : [])
+        renderBlobs(blobs?.ok === true ? blobs.value?.blobs : [])
+        note.textContent = (artifacts?.ok === true && blobs?.ok === true)
+          ? (ZH ? '来自 opencode artifacts / blob 存储；图片可预览，点击下载。' : 'From opencode artifacts and blob storage; images preview and files download.')
+          : ((artifacts?.error?.message || blobs?.error?.message) || (ZH ? '读取失败' : 'Could not load media'))
+      } catch {
+        note.textContent = ZH ? '读取失败' : 'Could not load media'
+      } finally {
+        refresh.disabled = false
+      }
+    }
+    refresh.onclick = () => void reload()
+    wrap.append(head, artifactsTitle, artifactsList, blobsTitle, blobsList, note)
+    void reload()
+    return wrap
+  }
+  function place() {
+    const page = document.querySelector('.bt-settings-page[data-page="about"]')
+    if (!page) { card?.remove(); card = null; return }
+    if (card && page.contains(card)) return
+    card = buildCard()
+    const anchor = page.querySelector('[data-ocbot-sessions]') || page.querySelector('[data-ocbot-mcp]')
+    if (anchor && anchor.parentNode === page) page.insertBefore(card, anchor)
+    else page.append(card)
+  }
+  const start = () => {
+    if (typeof MutationObserver !== 'function') return
+    new MutationObserver(place).observe(document.body, { childList: true, subtree: true })
+    place()
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true })
+  else start()
+} catch { /* media card is optional */ }
+
 // Repository status, review base, changed files and init on the About page.
 try {
   const ZH = (navigator.language || '').toLowerCase().startsWith('zh')
