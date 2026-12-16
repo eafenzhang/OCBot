@@ -37,7 +37,9 @@ export function createOpencodeClient({ url, auth }) {
       })
     }
     if (response.status === 204) return undefined
-    return response.json()
+    const text = await response.text().catch(() => '')
+    if (text.trim() === '') return undefined
+    try { return JSON.parse(text) } catch { return text }
   }
 
   return {

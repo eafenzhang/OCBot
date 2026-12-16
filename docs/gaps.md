@@ -14,6 +14,14 @@
 | 未对接（返回 `bot/not-implemented`） | 77 |
 | 引擎自定义扩展端点 | 35+ |
 
+## 2026-12-16 追加：Changes 卡片、上下文、MCP、托盘/单实例
+
+- **原生 Changes 卡片**：`history.view` 在最新已完成的助手回复后注入 `workspace/changes` 事件（仅当 opencode `session/diff` 有文件时；seq 稳定、按 diff 指纹递增），原生 `SessionChangesRow` / `ChangesCard` 可打开右侧 `ChangesReview`，通过 `workspace-changes` 按 seq 读取汇总与逐文件 hunk。**限制**：opencode 只提供整个 session 的工作区 diff，没有严格逐轮 diff，卡片显示的是当前会话累计改动。
+- **上下文用量**：`session-controls` 返回 `contextPressure` / `contextBreakdown`（System/Tools/Messages），输入框右侧原生 ContextMeter 在压力 ≥70% 时显示并在弹层中分解；`run-stats` 额外返回 `contextBuckets` 与 `instructions`，详情抽屉状态行显示上下文桶摘要和指令条目数（构建期增强 `text.js`）。
+- **MCP 管理**：修复 `mcp-list` 状态解析（兼容对象状态与错误）；新增 `mcp-save/delete/connect/disconnect` 映射 opencode `/experimental/mcp/{server}` PUT/DELETE/connect/disconnect；关于页新增「MCP 服务器」卡片，可查看状态、添加/更新本地命令或 HTTP 服务器、连接/断开、二次确认删除。已用真实 opencode 实测添加和删除。
+- **opencode 新接口**：新增引擎端点 `session-instructions`、`session-instruction-set/delete`、`session-inbox`、`session-inbox-update/delete`、`session-skill`、`workspace-write`、`workspace-find`（工作区相对路径限制、4MB 文本上限、拒绝路径逃逸）；这些暂无专门 UI 入口，其中 Files 面板仍为只读。
+- **托盘与单实例**：启动器新增 Win32 托盘图标隐藏窗口（打开/退出菜单）；第二次启动通过托盘窗口把命令交给已有实例，优先聚焦/恢复已有 OC Bot Edge 窗口，而不是再开一个；窗口关闭后托盘仍在，点击打开可重新打开窗口，引擎空闲退出则自动重启新实例。退出菜单关闭 OC Bot 窗口并移除托盘。托盘窗口/图标使用原生 Win32 FFI（不新增 crate）；Edge app 窗口使用 `%APPDATA%\OCBot\edge` 独立 user-data-dir，避免与用户现有 Edge 窗口冲突。已实测托盘窗口、二次启动聚焦、关窗后托盘重开。
+
 ## 2026-12-16 本轮接入（执行上一轮计划）
 
 契约最新计数：已对接 **86**、已删除 60、未对接 **55**（详见文末自动计数）。

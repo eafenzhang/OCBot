@@ -13,6 +13,8 @@
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod tray;
+
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -414,7 +416,7 @@ fn first_existing(paths: &[PathBuf]) -> Option<PathBuf> {
     paths.iter().find(|path| path.is_file()).cloned()
 }
 
-fn log_line(message: &str) {
+pub(crate) fn log_line(message: &str) {
     let Some(appdata) = std::env::var_os("APPDATA") else { return };
     let dir = PathBuf::from(appdata).join("OCBot");
     let _ = std::fs::create_dir_all(&dir);
@@ -432,7 +434,7 @@ fn timestamp() -> u64 {
         .unwrap_or(0)
 }
 
-fn port_open(port: u16) -> bool {
+pub(crate) fn port_open(port: u16) -> bool {
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     TcpStream::connect_timeout(&addr, Duration::from_millis(250)).is_ok()
 }
@@ -521,7 +523,7 @@ fn find_edge() -> Option<PathBuf> {
     None
 }
 
-fn open_window(port: u16) {
+pub(crate) fn open_window(port: u16, profile_dir: &std::path::Path) {
     let url = format!("http://127.0.0.1:{port}/");
     // Spawn the browser directly: routing "start" through cmd mangles its empty-title
     // quotes. Edge lives at a known App Paths location on every Windows install.
@@ -529,6 +531,7 @@ fn open_window(port: u16) {
     match Command::new(&program)
         .arg(format!("--app={url}"))
         .arg("--window-size=1280,840")
+        .arg(format!("--user-data-dir={}", profile_dir.display()))
         .spawn()
     {
         Ok(child) => log_line(&format!("window opened by {} (pid {})", program.display(), child.id())),
@@ -555,6 +558,12 @@ fn main() {
     let _ = std::fs::create_dir_all(&data_dir);
     log_line(&format!("version {VERSION}"));
 
+    // A running tray owns the single instance: ask it to focus or reopen the window.
+    if !headless && tray::signal_existing() {
+        log_line("handed launch to existing tray");
+        return;
+    }
+
     // Unpack the embedded payload first so a new exe never reuses an older build.
     let embedded = materialize_embedded(&data_dir);
 
@@ -566,11 +575,20 @@ fn main() {
     });
 
     if let Some(port) = reused {
-        log_line(if headless { "engine already running" } else { "engine already running; opening window" });
-        if !headless { open_window(port); }
+        if headless {
+            log_line("engine already running");
+        } else if tray::focus_existing_window() {
+            log_line("engine already running; focused existing window");
+        } else {
+            log_line("engine already running; opening window");
+            open_window(port, &data_dir.join("edge"));
+        }
         // The window is up; the check runs before the launcher exits so a fresh download
         // does not die with this process.
-        check_update(data_dir);
+        check_update(data_dir.clone());
+        if !headless {
+            let _ = tray::run(port, data_dir.join("edge"));
+        }
         return;
     }
     let engine = embedded.as_ref().map(|(engine, _)| engine.clone()).or_else(|| {
@@ -608,7 +626,7 @@ fn main() {
     if !headless && !runtime_installed(&data_dir) {
         log_line("runtime missing; showing install splash");
         if let Some((stop, hits, handle)) = start_splash(data_dir.clone(), port) {
-            open_window(port);
+            open_window(port, &data_dir.join("edge"));
             let start = Instant::now();
             while hits.load(Ordering::Relaxed) == 0 && start.elapsed() < Duration::from_secs(5) {
                 std::thread::sleep(Duration::from_millis(50));
@@ -635,6 +653,9 @@ fn main() {
     }
 
     log_line(if headless { "engine ready; window skipped" } else { "engine ready; opening window" });
-    if !headless && !splash_opened { open_window(port); }
-    check_update(data_dir);
+    if !headless && !splash_opened { open_window(port, &data_dir.join("edge")); }
+    check_update(data_dir.clone());
+    if !headless {
+        let _ = tray::run(port, data_dir.join("edge"));
+    }
 }

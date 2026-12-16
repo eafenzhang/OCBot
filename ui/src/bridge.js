@@ -599,6 +599,278 @@ try {
   else start()
 } catch { /* extras are optional */ }
 
+// MCP servers on the About page: list status, add or update, connect, disconnect, remove.
+try {
+  const ZH = (navigator.language || '').toLowerCase().startsWith('zh')
+  const callBot = async (endpoint, payload = {}) => {
+    const response = await fetch('/api/bot', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ endpoint, payload }),
+    })
+    return response.json()
+  }
+  const statusText = (server) => {
+    const map = { connected: ZH ? '已连接' : 'Connected', pending: ZH ? '连接中…' : 'Connecting…', disabled: ZH ? '已停用' : 'Disabled', failed: ZH ? '失败' : 'Failed', needs_auth: ZH ? '需要登录' : 'Needs sign-in' }
+    const label = map[server.status] || server.status || (ZH ? '未知' : 'Unknown')
+    return server.error ? label + ': ' + server.error : label
+  }
+  let card = null
+  let refreshCard = null
+
+  function buildCard() {
+    const wrap = document.createElement('div')
+    wrap.setAttribute('data-ocbot-mcp', '')
+    wrap.style.cssText = 'margin:12px 0 8px;padding:12px 14px;border:1px solid rgba(128,128,128,.28);border-radius:10px;font-size:13px'
+
+    const head = document.createElement('div')
+    head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px'
+    const title = document.createElement('div')
+    title.textContent = ZH ? 'MCP 服务器' : 'MCP servers'
+    title.style.cssText = 'color:var(--ds-text-secondary,#8a8a8a)'
+    const tools = document.createElement('div')
+    tools.style.cssText = 'display:flex;gap:6px'
+    const refreshBtn = document.createElement('button')
+    refreshBtn.type = 'button'
+    refreshBtn.className = 'bt-soft bt-soft-sm'
+    refreshBtn.textContent = ZH ? '刷新' : 'Refresh'
+    const addBtn = document.createElement('button')
+    addBtn.type = 'button'
+    addBtn.className = 'bt-soft bt-soft-sm'
+    addBtn.textContent = ZH ? '添加服务器' : 'Add server'
+    tools.append(refreshBtn, addBtn)
+    head.append(title, tools)
+
+    const list = document.createElement('div')
+    list.style.cssText = 'display:flex;flex-direction:column;gap:6px'
+    const note = document.createElement('div')
+    note.style.cssText = 'font-size:12px;opacity:.7;margin-top:6px'
+    note.textContent = ZH ? '连接状态与工具由 opencode 管理。' : 'Connections and tools are managed by opencode.'
+
+    const form = document.createElement('form')
+    form.style.cssText = 'display:none;flex-direction:column;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid rgba(128,128,128,.22)'
+    const field = (label, node) => {
+      const row = document.createElement('label')
+      row.style.cssText = 'display:flex;flex-direction:column;gap:3px;font-size:12px'
+      const span = document.createElement('span')
+      span.textContent = label
+      span.style.opacity = '.75'
+      row.append(span, node)
+      return row
+    }
+    const inputStyle = 'width:100%;box-sizing:border-box;padding:5px 8px;border:1px solid rgba(128,128,128,.35);border-radius:6px;background:transparent;color:inherit;font:inherit'
+    const makeInput = (placeholder) => {
+      const input = document.createElement('input')
+      input.type = 'text'
+      input.placeholder = placeholder || ''
+      input.autocomplete = 'off'
+      input.spellcheck = false
+      input.style.cssText = inputStyle
+      return input
+    }
+    const makeArea = (placeholder, rows) => {
+      const area = document.createElement('textarea')
+      area.placeholder = placeholder || ''
+      area.rows = rows || 2
+      area.spellcheck = false
+      area.style.cssText = inputStyle + ';resize:vertical;font-family:Consolas,monospace;font-size:12px'
+      return area
+    }
+    const nameInput = makeInput('my-tool')
+    const typeSelect = document.createElement('select')
+    typeSelect.style.cssText = inputStyle
+    for (const [value, label] of [['stdio', ZH ? '本地命令' : 'Local command'], ['http', ZH ? 'HTTP 服务器' : 'HTTP server']]) {
+      const option = document.createElement('option')
+      option.value = value
+      option.textContent = label
+      typeSelect.append(option)
+    }
+    const commandInput = makeInput('npx')
+    const argsInput = makeArea('@modelcontextprotocol/server-everything', 2)
+    const envInput = makeArea('{"API_KEY":"..."}', 2)
+    const urlInput = makeInput('https://example.com/mcp')
+    const headersInput = makeArea('{"Authorization":"Bearer ..."}', 2)
+    const localFields = document.createElement('div')
+    localFields.style.cssText = 'display:flex;flex-direction:column;gap:6px'
+    localFields.append(field(ZH ? '命令' : 'Command', commandInput), field(ZH ? '参数（每行一个）' : 'Arguments (one per line)', argsInput), field(ZH ? '环境变量 JSON' : 'Environment JSON', envInput))
+    const remoteFields = document.createElement('div')
+    remoteFields.style.cssText = 'display:none;flex-direction:column;gap:6px'
+    remoteFields.append(field('URL', urlInput), field(ZH ? '请求头 JSON' : 'Headers JSON', headersInput))
+    const formActions = document.createElement('div')
+    formActions.style.cssText = 'display:flex;align-items:center;gap:8px'
+    const saveBtn = document.createElement('button')
+    saveBtn.type = 'submit'
+    saveBtn.className = 'bt-send bt-soft-sm'
+    saveBtn.textContent = ZH ? '保存' : 'Save'
+    const cancelBtn = document.createElement('button')
+    cancelBtn.type = 'button'
+    cancelBtn.className = 'bt-soft bt-soft-sm'
+    cancelBtn.textContent = ZH ? '取消' : 'Cancel'
+    const formStatus = document.createElement('span')
+    formStatus.style.cssText = 'font-size:12px;opacity:.75'
+    formActions.append(saveBtn, cancelBtn, formStatus)
+    form.append(field(ZH ? '名称' : 'Name', nameInput), field(ZH ? '类型' : 'Type', typeSelect), localFields, remoteFields, formActions)
+
+    const syncType = () => {
+      const local = typeSelect.value === 'stdio'
+      localFields.style.display = local ? 'flex' : 'none'
+      remoteFields.style.display = local ? 'none' : 'flex'
+    }
+    typeSelect.onchange = syncType
+    const toggleForm = (show) => {
+      form.style.display = show ? 'flex' : 'none'
+      if (show) { formStatus.textContent = ''; nameInput.focus() }
+    }
+    addBtn.onclick = () => toggleForm(form.style.display === 'none')
+    cancelBtn.onclick = () => toggleForm(false)
+
+    const parseMap = (text, label) => {
+      if (text.trim() === '') return {}
+      let value
+      try { value = JSON.parse(text) } catch { throw new Error((ZH ? label + ' 不是有效的 JSON' : label + ' must be valid JSON')) }
+      if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error((ZH ? label + ' 必须是 JSON 对象' : label + ' must be a JSON object'))
+      const out = {}
+      for (const [key, item] of Object.entries(value)) out[key] = String(item)
+      return out
+    }
+
+    form.onsubmit = async (event) => {
+      event.preventDefault()
+      formStatus.textContent = ZH ? '保存中…' : 'Saving…'
+      try {
+        const name = nameInput.value.trim()
+        const payload = { name, transport: typeSelect.value }
+        if (typeSelect.value === 'stdio') {
+          payload.command = commandInput.value.trim()
+          payload.args = argsInput.value.split('\n').map(line => line.trim()).filter(Boolean)
+          payload.env = parseMap(envInput.value, ZH ? '环境变量' : 'Environment')
+        } else {
+          payload.url = urlInput.value.trim()
+          payload.headers = parseMap(headersInput.value, ZH ? '请求头' : 'Headers')
+        }
+        const answer = await callBot('mcp-save', payload)
+        if (answer?.ok !== true) throw new Error(answer?.error?.message || (ZH ? '保存失败' : 'Save failed'))
+        form.reset()
+        syncType()
+        toggleForm(false)
+        render(answer.value?.servers || [])
+        formStatus.textContent = ''
+      } catch (failure) {
+        formStatus.textContent = failure?.message || String(failure)
+      }
+    }
+
+    const render = (servers) => {
+      list.textContent = ''
+      if (!Array.isArray(servers) || servers.length === 0) {
+        const empty = document.createElement('div')
+        empty.style.cssText = 'font-size:12px;opacity:.65'
+        empty.textContent = ZH ? '还没有 MCP 服务器。' : 'No MCP servers yet.'
+        list.append(empty)
+        return
+      }
+      for (const server of servers) {
+        const row = document.createElement('div')
+        row.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap'
+        const name = document.createElement('span')
+        name.textContent = server.name || server.id || ''
+        name.style.cssText = 'font-weight:500'
+        const state = document.createElement('span')
+        state.textContent = statusText(server)
+        state.style.cssText = 'font-size:12px;opacity:.7;flex:1;min-width:100px'
+        row.append(name, state)
+        if (server.status !== 'connected') {
+          const connect = document.createElement('button')
+          connect.type = 'button'
+          connect.className = 'bt-soft bt-soft-sm'
+          connect.textContent = ZH ? '连接' : 'Connect'
+          connect.onclick = async () => {
+            connect.disabled = true
+            try {
+              const answer = await callBot('mcp-connect', { name: server.name || server.id })
+              if (answer?.ok === true) render(answer.value?.servers || [])
+              else { state.textContent = answer?.error?.message || (ZH ? '连接失败' : 'Connect failed'); connect.disabled = false }
+            } catch { state.textContent = ZH ? '连接失败' : 'Connect failed'; connect.disabled = false }
+          }
+          row.append(connect)
+        }
+        if (server.status === 'connected' || server.status === 'pending') {
+          const disconnect = document.createElement('button')
+          disconnect.type = 'button'
+          disconnect.className = 'bt-soft bt-soft-sm'
+          disconnect.textContent = ZH ? '断开' : 'Disconnect'
+          disconnect.onclick = async () => {
+            disconnect.disabled = true
+            try {
+              const answer = await callBot('mcp-disconnect', { name: server.name || server.id })
+              if (answer?.ok === true) render(answer.value?.servers || [])
+              else { state.textContent = answer?.error?.message || (ZH ? '断开失败' : 'Disconnect failed'); disconnect.disabled = false }
+            } catch { state.textContent = ZH ? '断开失败' : 'Disconnect failed'; disconnect.disabled = false }
+          }
+          row.append(disconnect)
+        }
+        const del = document.createElement('button')
+        del.type = 'button'
+        del.className = 'bt-soft bt-soft-sm'
+        del.textContent = ZH ? '删除' : 'Delete'
+        let armed = false
+        del.onclick = async () => {
+          if (!armed) {
+            armed = true
+            del.textContent = ZH ? '再点一次删除' : 'Click again to delete'
+            setTimeout(() => { armed = false; if (del.isConnected) del.textContent = ZH ? '删除' : 'Delete' }, 3000)
+            return
+          }
+          del.disabled = true
+          try {
+            const answer = await callBot('mcp-delete', { name: server.name || server.id })
+            if (answer?.ok === true) render(answer.value?.servers || [])
+            else { state.textContent = answer?.error?.message || (ZH ? '删除失败' : 'Delete failed'); del.disabled = false }
+          } catch { state.textContent = ZH ? '删除失败' : 'Delete failed'; del.disabled = false }
+        }
+        row.append(del)
+        list.append(row)
+      }
+    }
+
+    const reload = async () => {
+      refreshBtn.disabled = true
+      try {
+        const answer = await callBot('mcp-list')
+        if (answer?.ok === true) render(answer.value?.servers || [])
+        else note.textContent = answer?.error?.message || (ZH ? '读取失败' : 'Could not load MCP servers')
+      } catch {
+        note.textContent = ZH ? '读取失败' : 'Could not load MCP servers'
+      } finally {
+        refreshBtn.disabled = false
+      }
+    }
+    refreshBtn.onclick = () => void reload()
+    wrap.append(head, list, form, note)
+    void reload()
+    refreshCard = reload
+    return wrap
+  }
+
+  function place() {
+    const page = document.querySelector('.bt-settings-page[data-page="about"]')
+    if (!page) { card?.remove(); card = null; return }
+    if (card && page.contains(card)) return
+    card = buildCard()
+    const anchor = page.querySelector('[data-ocbot-sessions]')
+    if (anchor && anchor.parentNode === page) page.insertBefore(card, anchor)
+    else page.append(card)
+  }
+  const start = () => {
+    if (typeof MutationObserver !== 'function') return
+    new MutationObserver(place).observe(document.body, { childList: true, subtree: true })
+    place()
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true })
+  else start()
+} catch { /* MCP card is optional */ }
+
 // Session export and import on the About page.
 try {
   const ZH = (navigator.language || '').toLowerCase().startsWith('zh')

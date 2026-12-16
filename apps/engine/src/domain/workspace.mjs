@@ -5,7 +5,7 @@
 // filesystem, inside the Bot's workspace only: a relative path is resolved and then
 // checked to stay under the root, so `../` cannot escape it.
 
-import { readFile, readdir, stat } from 'node:fs/promises'
+import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { statSync } from 'node:fs'
 import { dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { homedir } from 'node:os'
@@ -206,6 +206,63 @@ export function createWorkspace({ team, log }) {
       const bytes = await readFile(target)
       const ext = extname(target).toLowerCase()
       return { name: nameOf(posix(target)), mime: DOWNLOAD_MIME[ext] ?? 'application/octet-stream', size: info.size, bytes }
+    },
+
+    // Write UTF-8 text inside the session workspace (parent folders created, overwrite allowed).
+    async write({ sessionId, path = '', text = '', root: requestedRoot } = {}) {
+      let root = rootFor(sessionId)
+      if (typeof requestedRoot === 'string' && requestedRoot !== '') {
+        try { if (statSyncCheck(requestedRoot)) root = resolve(requestedRoot) } catch { /* keep session root */ }
+      }
+      const target = inside(root, path)
+      if (target === undefined) return { error: 'This path is outside the workspace' }
+      if (typeof text !== 'string') return { error: 'File content must be text' }
+      const bytes = Buffer.from(text, 'utf8')
+      if (bytes.length > 4 * 1024 * 1024) return { error: 'This file is too large to save' }
+      const info = await stat(target).catch(() => undefined)
+      if (info?.isDirectory() === true) return { error: 'This is a folder, not a file' }
+      try {
+        await mkdir(dirname(target), { recursive: true })
+        await writeFile(target, bytes)
+      } catch (error) {
+        log('warn', 'workspace write failed', { message: error?.message })
+        return { error: 'Could not save this file' }
+      }
+      return { path: posix(relative(root, target)), name: nameOf(posix(target)), size: bytes.length, root }
+    },
+
+    // Match workspace paths by name or relative path, without walking dependency folders.
+    async find({ sessionId, query = '', type, limit = 100, root: requestedRoot } = {}) {
+      let root = rootFor(sessionId)
+      if (typeof requestedRoot === 'string' && requestedRoot !== '') {
+        try { if (statSyncCheck(requestedRoot)) root = resolve(requestedRoot) } catch { /* keep session root */ }
+      }
+      const needle = String(query ?? '').trim().toLowerCase()
+      const wantType = type === 'file' || type === 'directory' ? type : undefined
+      const cap = Math.min(500, Math.max(1, Number.isInteger(limit) ? limit : 100))
+      const results = []
+      let visited = 0
+      let truncated = false
+      const walk = async (directory) => {
+        if (results.length >= cap || visited >= 50_000) { truncated = true; return }
+        let entries
+        try { entries = await readdir(directory, { withFileTypes: true }) } catch { return }
+        for (const entry of entries) {
+          visited += 1
+          if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === '.DS_Store') continue
+          const full = join(directory, entry.name)
+          const rel = posix(relative(root, full))
+          const kind = entry.isDirectory() ? 'directory' : 'file'
+          if ((needle === '' || rel.toLowerCase().includes(needle)) && (wantType === undefined || wantType === kind)) {
+            results.push({ path: rel, type: kind })
+            if (results.length >= cap) { truncated = true; return }
+          }
+          if (entry.isDirectory()) await walk(full)
+          if (results.length >= cap || visited >= 50_000) { truncated = true; return }
+        }
+      }
+      await walk(resolve(root))
+      return { root: resolve(root), entries: results, truncated }
     },
 
     async mkdir({ sessionId, path = '', name = '' } = {}) {

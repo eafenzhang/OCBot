@@ -60,6 +60,14 @@
 - `changes-check` / `workspace-changes` 后端已备（逐轮 Changes 卡片事件待补）
 - 构建期裁剪减少：Usage 页恢复、create-bot 上传/头像库按钮恢复、settings-overview 用量卡片恢复
 
+## 追加接入（2026-12-16 晚）
+
+- 原生 Changes 卡片：`history.view` 注入 `workspace/changes`，`ChangesCard` → 右侧 `ChangesReview` 可看汇总/逐文件 hunk（显示会话累计 diff）
+- 上下文：`session-controls` 返回 `contextPressure`/`contextBreakdown`，输入框原生 ContextMeter 可用；`run-stats` 增加 `contextBuckets`/`instructions`，详情状态行显示摘要
+- MCP：`mcp-list` 解析修复，新增 `mcp-save/delete/connect/disconnect`；关于页 MCP 服务器管理卡片（本地命令/HTTP、连接/断开/删除）
+- 新 API：`session-instructions*`、`session-inbox*`、`session-skill`、`workspace-write`、`workspace-find`
+- 启动器：原生托盘图标（打开/退出菜单）+ 单实例：第二次启动聚焦/恢复已开窗口或重新打开，引擎空闲退出后可自动重启；Edge app 使用独立 profile `%APPDATA%\OCBot\edge`，已实测托盘重开
+
 ## 已知问题
 
 | 问题 | 影响 | 位置 |

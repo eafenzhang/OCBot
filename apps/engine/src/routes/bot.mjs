@@ -33,7 +33,7 @@ export const MVP_ENDPOINTS = new Set([
   'stage-image', 'stage-file', 'file-text', 'folder-list', 'notices',
   'providers', 'provider-detail', 'provider-save', 'provider-key', 'provider-remove', 'update-check',
   'settings-get', 'settings-set', 'autostart-get', 'autostart-set',
-  'workspace-list', 'workspace-read', 'workspace-search', 'workspace-watch', 'workspace-unwatch', 'workspace-open', 'terminal-run', 'usage-summary', 'usage-limits', 'skill-list', 'mcp-list', 'session-diff', 'session-revert', 'session-compact', 'command-list', 'command-run', 'agent-list', 'agent-set',
+  'workspace-list', 'workspace-read', 'workspace-search', 'workspace-write', 'workspace-find', 'workspace-watch', 'workspace-unwatch', 'workspace-open', 'terminal-run', 'usage-summary', 'usage-limits', 'skill-list', 'mcp-list', 'session-diff', 'session-revert', 'session-compact', 'command-list', 'command-run', 'agent-list', 'agent-set',
   'terminal-open', 'terminal-list', 'terminal-read', 'terminal-input', 'terminal-resize', 'terminal-rename', 'terminal-clear', 'terminal-close', 'terminal-shells', 'usage-hourly', 'usage-sample',
   'create-room', 'update-room', 'delete-room', 'room-chat', 'group-rows', 'group-search', 'room-progress', 'room-todo',
   'stop-room-work', 'stop-member-work',
@@ -44,6 +44,7 @@ export const MVP_ENDPOINTS = new Set([
   'usage', 'side-new', 'side-ask', 'side-cancel', 'side-close', 'btw-delete', 'changes-check', 'workspace-changes',
   'section-save', 'section-order', 'section-delete',
   'avatar-library', 'avatar-import', 'avatar-delete', 'avatar',
+  'mcp-list', 'mcp-save', 'mcp-delete', 'mcp-connect', 'mcp-disconnect',
   'session-export', 'session-import', 'vcs-info', 'worktree-list', 'worktree-create', 'worktree-remove', 'worktree-switch',
   'automation-list', 'automation-create', 'automation-update', 'automation-delete', 'automation-action',
 ])
@@ -70,6 +71,58 @@ async function sessionChangeList(opencode, sessionId) {
   const raw = await opencode.sessionDiff(sessionId).catch(() => undefined)
   const list = Array.isArray(raw) ? raw : (raw?.data ?? [])
   return Array.isArray(list) ? list : []
+}
+
+async function mcpServerList(opencode) {
+  const raw = await opencode.request('/mcp').catch(() => undefined)
+  const list = Array.isArray(raw) ? raw : (raw?.data ?? [])
+  return (Array.isArray(list) ? list : []).map((entry) => {
+    const status = entry?.status
+    const state = typeof status === 'string'
+      ? status
+      : typeof status?.status === 'string'
+        ? status.status
+        : String(entry?.state ?? status ?? 'unknown')
+    return {
+      id: String(entry?.name ?? entry?.id ?? ''),
+      name: String(entry?.name ?? entry?.id ?? ''),
+      status: state,
+      ...(typeof status?.error === 'string' && status.error !== '' ? { error: status.error } : {}),
+      ...(typeof entry?.title === 'string' && entry.title !== '' ? { title: entry.title } : {}),
+    }
+  }).filter((entry) => entry.id !== '')
+}
+
+const mcpConfigOf = (body = {}) => {
+  const name = String(body.name ?? '').trim()
+  if (name === '' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name)) {
+    throw Object.assign(new Error('MCP server name must use letters, digits, dot, dash or underscore'), { code: 'bot/invalid' })
+  }
+  const transport = String(body.transport ?? body.type ?? 'stdio')
+  const mapOf = (value) => {
+    if (value === null || value === undefined) return undefined
+    if (typeof value !== 'object' || Array.isArray(value)) throw Object.assign(new Error('Environment and headers must be JSON objects'), { code: 'bot/invalid' })
+    const out = {}
+    for (const [key, item] of Object.entries(value)) out[String(key)] = String(item ?? '')
+    return Object.keys(out).length > 0 ? out : undefined
+  }
+  let config
+  if (transport === 'stdio' || transport === 'local') {
+    const command = typeof body.command === 'string' ? body.command.trim() : Array.isArray(body.command) ? String(body.command[0] ?? '').trim() : ''
+    if (command === '') throw Object.assign(new Error('Local MCP server needs a command'), { code: 'bot/invalid' })
+    const args = Array.isArray(body.args) ? body.args.map(String) : (Array.isArray(body.command) ? body.command.slice(1).map(String) : [])
+    const environment = mapOf(body.env ?? body.environment)
+    config = { type: 'local', command: [command, ...args], ...(environment === undefined ? {} : { environment }) }
+  } else if (transport === 'http' || transport === 'remote' || transport === 'streamable-http') {
+    const url = typeof body.url === 'string' ? body.url.trim() : ''
+    if (url === '') throw Object.assign(new Error('Remote MCP server needs a URL'), { code: 'bot/invalid' })
+    const headers = mapOf(body.headers)
+    config = { type: 'remote', url, ...(headers === undefined ? {} : { headers }) }
+  } else {
+    throw Object.assign(new Error('Unknown MCP transport'), { code: 'bot/invalid' })
+  }
+  if (body.disabled === true) config.disabled = true
+  return { name, config }
 }
 
 export function createHandlers(ctx) {
@@ -632,10 +685,29 @@ export function createHandlers(ctx) {
       return { skills: list.map((entry) => ({ id: String(entry.id ?? ''), name: String(entry.name ?? entry.id ?? ''), description: String(entry.description ?? '') })).filter((entry) => entry.id !== '') }
     }],
 
-    ['mcp-list', async () => {
-      const raw = await opencode.request('/mcp').catch(() => undefined)
-      const list = Array.isArray(raw) ? raw : (raw?.data ?? [])
-      return { servers: list.map((entry) => ({ id: String(entry.id ?? entry.name ?? ''), status: String(entry.status ?? entry.state ?? '') })) }
+    ['mcp-list', async () => ({ servers: await mcpServerList(opencode) })],
+    ['mcp-save', async (body) => {
+      const { name, config } = mcpConfigOf(body ?? {})
+      await opencode.request('/experimental/mcp/' + encodeURIComponent(name), { method: 'PUT', body: { config } })
+      return { servers: await mcpServerList(opencode) }
+    }],
+    ['mcp-delete', async (body) => {
+      const name = String(body?.name ?? body?.id ?? '').trim()
+      if (name === '') return fail('Missing MCP server name', 'bot/invalid')
+      await opencode.request('/experimental/mcp/' + encodeURIComponent(name), { method: 'DELETE' })
+      return { servers: await mcpServerList(opencode) }
+    }],
+    ['mcp-connect', async (body) => {
+      const name = String(body?.name ?? body?.id ?? '').trim()
+      if (name === '') return fail('Missing MCP server name', 'bot/invalid')
+      await opencode.request('/experimental/mcp/' + encodeURIComponent(name) + '/connect', { method: 'POST' })
+      return { servers: await mcpServerList(opencode) }
+    }],
+    ['mcp-disconnect', async (body) => {
+      const name = String(body?.name ?? body?.id ?? '').trim()
+      if (name === '') return fail('Missing MCP server name', 'bot/invalid')
+      await opencode.request('/experimental/mcp/' + encodeURIComponent(name) + '/disconnect', { method: 'POST' })
+      return { servers: await mcpServerList(opencode) }
     }],
 
     // Usage across every session opencode has, from its own stats endpoint: the numbers
@@ -1166,16 +1238,31 @@ export function createHandlers(ctx) {
         }
       }
       let contextPressure
+      let contextBuckets
       const usage = await opencode.contextUsage(bot.sessionId).catch(() => undefined)
       if (usage?.window && (Number(usage.window.measured) > 0 || Number(usage.window.limit) > 0)) {
         const used = Number(usage.window.measured ?? usage.estimatedTotal ?? 0)
         const limit = Number(usage.window.limit ?? 0)
         if (limit > 0) contextPressure = { pressureTokens: used, projectedTokens: used, contextWindow: limit }
       }
+      if (Array.isArray(usage?.buckets)) {
+        const buckets = usage.buckets
+          .filter((bucket) => bucket && typeof bucket.id === 'string' && Number(bucket.tokens) > 0)
+          .map((bucket) => ({ id: bucket.id, tokens: Number(bucket.tokens) || 0, count: Number(bucket.count) || 0 }))
+          .sort((a, b) => b.tokens - a.tokens)
+        if (buckets.length > 0) contextBuckets = buckets.slice(0, 8)
+      }
+      const instructionsRaw = await opencode.request('/experimental/session/' + encodeURIComponent(bot.sessionId) + '/instructions/entries').catch(() => undefined)
+      const instructionList = Array.isArray(instructionsRaw?.data) ? instructionsRaw.data : (Array.isArray(instructionsRaw) ? instructionsRaw : [])
+      const instructions = instructionList
+        .filter((entry) => typeof entry?.key === 'string' && entry.key !== '')
+        .map((entry) => ({ key: entry.key, value: entry.value }))
       return {
         sessionStats: { turns, decodeMs, decodeTokens },
         tokenUsage: { uncachedInputTokens, cacheReadTokens, cacheWriteTokens },
         ...(contextPressure === undefined ? {} : { contextPressure }),
+        ...(contextBuckets === undefined ? {} : { contextBuckets }),
+        ...(instructions.length === 0 ? {} : { instructions }),
       }
     }],
 
@@ -1378,6 +1465,75 @@ export function createHandlers(ctx) {
       return Array.isArray(team.state.sections) ? team.state.sections : []
     }],
 
+    // Context instructions and queued inbox items for a session.
+    ['session-instructions', async (body) => {
+      const sessionId = String(body?.sessionId ?? '')
+      if (sessionId === '') return fail('Missing session', 'bot/invalid')
+      const raw = await opencode.request('/experimental/session/' + encodeURIComponent(sessionId) + '/instructions/entries').catch(() => undefined)
+      const list = Array.isArray(raw?.data) ? raw.data : (Array.isArray(raw) ? raw : [])
+      return { entries: list.filter((entry) => typeof entry?.key === 'string').map((entry) => ({ key: entry.key, value: entry.value })) }
+    }],
+    ['session-instruction-set', async (body) => {
+      const sessionId = String(body?.sessionId ?? '')
+      const key = String(body?.key ?? '').trim()
+      if (sessionId === '' || !/^[a-z0-9][a-z0-9._-]*$/.test(key)) return fail('Invalid instruction entry', 'bot/invalid')
+      await opencode.request('/experimental/session/' + encodeURIComponent(sessionId) + '/instructions/entries/' + encodeURIComponent(key), { method: 'PUT', body: { value: body?.value ?? '' } })
+      return true
+    }],
+    ['session-instruction-delete', async (body) => {
+      const sessionId = String(body?.sessionId ?? '')
+      const key = String(body?.key ?? '').trim()
+      if (sessionId === '' || key === '') return fail('Missing instruction entry', 'bot/invalid')
+      await opencode.request('/experimental/session/' + encodeURIComponent(sessionId) + '/instructions/entries/' + encodeURIComponent(key), { method: 'DELETE' })
+      return true
+    }],
+    ['session-inbox', async (body) => {
+      const sessionId = String(body?.sessionId ?? '')
+      if (sessionId === '') return fail('Missing session', 'bot/invalid')
+      const raw = await opencode.sessionInbox(sessionId).catch(() => undefined)
+      const items = Array.isArray(raw?.data) ? raw.data : (Array.isArray(raw) ? raw : [])
+      return { items }
+    }],
+    ['session-inbox-update', async (body) => {
+      const sessionId = String(body?.sessionId ?? '')
+      const itemId = String(body?.itemId ?? '')
+      const delivery = body?.delivery === 'queue' ? 'queue' : 'steer'
+      if (sessionId === '' || itemId === '') return fail('Missing inbox item', 'bot/invalid')
+      await opencode.updateInbox(sessionId, itemId, { delivery })
+      return true
+    }],
+    ['session-inbox-delete', async (body) => {
+      const sessionId = String(body?.sessionId ?? '')
+      const itemId = String(body?.itemId ?? '')
+      if (sessionId === '' || itemId === '') return fail('Missing inbox item', 'bot/invalid')
+      await opencode.deleteInbox(sessionId, itemId)
+      return true
+    }],
+    ['session-skill', async (body) => {
+      const sessionId = String(body?.sessionId ?? '')
+      const id = String(body?.id ?? '').trim()
+      if (sessionId === '' || id === '') return fail('Missing skill', 'bot/invalid')
+      const answer = await opencode.activateSkill(sessionId, { id, ...(typeof body?.resume === 'boolean' ? { resume: body.resume } : {}) })
+      return answer?.data ?? { activated: true }
+    }],
+    ['workspace-write', async (body) => {
+      const result = await workspace.write({
+        sessionId: body?.sessionId,
+        path: typeof body?.path === 'string' ? body.path : '',
+        text: typeof body?.text === 'string' ? body.text : '',
+        root: typeof body?.root === 'string' ? body.root : undefined,
+      })
+      if (result.error !== undefined) return fail(result.error, 'bot/invalid')
+      return result
+    }],
+    ['workspace-find', async (body) => workspace.find({
+      sessionId: body?.sessionId,
+      query: typeof body?.query === 'string' ? body.query : '',
+      type: body?.type,
+      limit: Number.isInteger(body?.limit) ? body.limit : 100,
+      root: typeof body?.root === 'string' ? body.root : undefined,
+    })],
+
     // Turn change review backed by opencode's session diff (the whole session when no
     // per-turn seq is tracked).
     ['changes-check', async (body) => {
@@ -1435,7 +1591,26 @@ export function createHandlers(ctx) {
     ['schedule-pause', async (body) => schedules.pause(body ?? {})],
     ['schedule-enable', async () => schedules.view()],
     ['schedule-run', async (body) => schedules.run(body ?? {})],
-    ['session-controls', async () => ({})],
+    ['session-controls', async (body) => {
+      await team.ensure()
+      const sessionId = typeof body?.sessionId === 'string' && body.sessionId !== '' ? body.sessionId : team.main()?.sessionId
+      if (!sessionId || rooms.roomOf(sessionId) !== undefined) return {}
+      const bot = resolveBot(body?.botId ?? body?.sessionId)
+      const target = bot?.sessionId === sessionId ? bot.sessionId : sessionId
+      const usage = await opencode.request('/experimental/session/' + encodeURIComponent(target) + '/context/usage').then((raw) => raw?.data ?? raw).catch(() => undefined)
+      if (usage === undefined || usage === null) return {}
+      const used = Number(usage?.window?.measured ?? usage?.estimatedTotal ?? 0)
+      const limit = Number(usage?.window?.limit ?? 0)
+      if (!(limit > 0)) return {}
+      const systemTokens = (Array.isArray(usage?.prompt?.system) ? usage.prompt.system : []).reduce((sum, part) => sum + (Number(part?.tokens) || 0), 0)
+      const toolsTokens = (Array.isArray(usage?.prompt?.tools) ? usage.prompt.tools : []).reduce((sum, part) => sum + (Number(part?.tokens) || 0), 0)
+      const messageTokens = Math.max(0, used - systemTokens - toolsTokens)
+      return {
+        model: bot?.model === undefined ? undefined : { ref: bot.model, effort: bot.effort ?? null },
+        contextPressure: { pressureTokens: used, projectedTokens: used, contextWindow: limit },
+        contextBreakdown: { systemTokens, toolsTokens, messageTokens },
+      }
+    }],
     ['session-skills', async () => {
       const raw = await opencode.request('/skill').catch(() => undefined)
       const list = Array.isArray(raw) ? raw : (raw?.data ?? [])

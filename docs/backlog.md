@@ -92,3 +92,13 @@ opencode 还没入口的：会话收件箱、上下文用量/指令、文件写�
 3. MCP 管理与默认模型/Provider 认证
 4. 会话收件箱、上下文用量/指令条目
 5. 托盘图标、单实例聚焦、更新渠道 stable/beta（交付体验）
+
+## 八、2026-12-16 追加执行结果
+
+- 原生 Changes 卡片事件已合成（会话累计 diff；严格逐轮 diff 仍受 opencode 限制）
+- 上下文用量：输入框原生 ContextMeter（≥70% 显示）+ 详情状态行上下文桶/指令条目数；session-controls 返回 contextPressure/contextBreakdown
+- MCP 管理：引擎 CRUD/connect/disconnect 端点 + 关于页 MCP 服务器卡片（实测添加/删除）
+- 新增 API：session-instructions/set/delete、session-inbox/update/delete、session-skill、workspace-write/find
+- 托盘图标 + 单实例聚焦/重新打开（启动器 Win32 托盘隐藏窗口）；退出菜单关闭窗口并移除托盘
+
+仍未做 UI：Files 面板编辑（仅后端接口）、技能激活入口、会话收件箱/指令条目管理界面。

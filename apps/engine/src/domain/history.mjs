@@ -90,6 +90,36 @@ export function createHistory({ opencode }) {
       const events = projectEvents(committed, 0, numbering(entry))
       const last = recent.at(-1)
       const running = last?.type === 'assistant' && !last?.time?.completed ? last : null
+
+      // opencode exposes one working-tree diff per session, not per turn. Attach a
+      // review event after the newest committed reply while that diff has files, so
+      // DS Bot's native Changes card can open workspace-changes (read live by seq).
+      const lastAssistant = [...committed].reverse().find((message) => message?.type === 'assistant')
+      if (lastAssistant !== undefined) {
+        if (entry.lastAssistant !== lastAssistant.id) {
+          entry.lastAssistant = lastAssistant.id
+          const raw = await opencode.sessionDiff(id).catch(() => undefined)
+          const list = Array.isArray(raw) ? raw : (raw?.data ?? [])
+          const files = Array.isArray(list) ? list : []
+          entry.changesAvailable = files.length > 0
+          entry.changesFingerprint = files.map((file) => [
+            String(file?.file ?? file?.path ?? ''),
+            Number(file?.additions ?? file?.added ?? 0) || 0,
+            Number(file?.deletions ?? file?.deleted ?? 0) || 0,
+          ].join(':')).join('|')
+        }
+        if (entry.changesAvailable === true) {
+          const seq = numbering(entry).seq('workspace/changes:' + lastAssistant.id + ':' + (entry.changesFingerprint ?? ''))
+          const turns = events.filter((event) => event.type === 'turn/start')
+          const turn = turns.length > 0 ? Number(turns.at(-1)?.data?.turn ?? turns.length) : 1
+          events.push({
+            seq,
+            type: 'workspace/changes',
+            time: Number(lastAssistant?.time?.created) || Date.now(),
+            data: { turn, seq },
+          })
+        }
+      }
       return {
         events,
         items: projectMessages(committed),

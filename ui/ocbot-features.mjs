@@ -82,6 +82,8 @@ export function ocbotFeatures({ featuresPath }) {
           'h(Tile, { icon: icons.capabilities,',
           "h('span', null, t('Group chats · {count}'",
         ], file, missing)
+      } else if (file.endsWith('/ds-bot/src/client/text.js')) {
+        out = enhanceRunStats(code, file, missing)
       }
 
       // No DSH engine: none of its settings sections has data behind it.
@@ -99,6 +101,14 @@ export function ocbotFeatures({ featuresPath }) {
       return { code: out, map: null }
     },
   }
+}
+
+// Adds opencode's context buckets and instruction entries to the details status line.
+function enhanceRunStats(code, file, missing) {
+  const anchor = "  const used = pressure?.projectedTokens ?? pressure?.pressureTokens\n  if (Number.isFinite(used) && pressure.contextWindow > 0) {\n    shown.push({\n      key: 'context',\n      text: t('Context {percent}%', { percent: Math.min(100, Math.round((used / pressure.contextWindow) * 100)) }),\n      title: t('{used} of {total} tokens of context in use', { used: formatTokens(used), total: formatTokens(pressure.contextWindow) }),\n    })\n  }\n  return shown"
+  if (!code.includes(anchor)) missing('runStatsOf context block', file)
+  const replacement = "  const used = pressure?.projectedTokens ?? pressure?.pressureTokens\n  if (Number.isFinite(used) && pressure.contextWindow > 0) {\n    const bucketText = Array.isArray(values?.contextBuckets)\n      ? values.contextBuckets.slice(0, 4).map((bucket) => String(bucket?.id ?? '') + ' ' + formatTokens(Number(bucket?.tokens) || 0)).filter((line) => line.trim() !== '').join(', ')\n      : ''\n    const baseTitle = t('{used} of {total} tokens of context in use', { used: formatTokens(used), total: formatTokens(pressure.contextWindow) })\n    shown.push({\n      key: 'context',\n      text: t('Context {percent}%', { percent: Math.min(100, Math.round((used / pressure.contextWindow) * 100)) }),\n      title: bucketText === '' ? baseTitle : baseTitle + ' — ' + bucketText,\n    })\n  }\n  const instructions = Array.isArray(values?.instructions) ? values.instructions : []\n  if (instructions.length > 0) {\n    shown.push({\n      key: 'instructions',\n      text: t('{count} instructions', { count: instructions.length }),\n      title: instructions.map((entry) => String(entry?.key ?? entry)).join(', '),\n    })\n  }\n  return shown"
+  return code.replace(anchor, replacement)
 }
 
 // Inserts the removed-page set before `anchor` and appends a filter to the array literal
