@@ -182,15 +182,13 @@ function enhanceFilePreview(code, file, missing) {
   return out
 }
 
-// Normal chat actions need skill listing and a way to add group to-dos from the panel.
+// Adds an action for the group to-do input. sessionSkills already exists in classic.extraActions
+// and must not be duplicated here: assembleTeamActions rejects collisions with shared actions.
 function enhanceTeamActions(code, file, missing) {
   let out = code
-  const anchor1 = "runStats: botId => call('run-stats', { botId }),"
-  if (!out.includes(anchor1)) missing('runStats action', file)
-  out = out.replace(anchor1, anchor1 + "\n    sessionSkills: sessionId => call('session-skills', { sessionId }),")
-  const anchor2 = "roomTodoClear: roomId => after(call('room-todo', { roomId, action: 'clear' })),"
-  if (!out.includes(anchor2)) missing('roomTodoClear action', file)
-  out = out.replace(anchor2, anchor2 + "\n    roomTodoAdd: (roomId, text) => after(call('room-todo', { roomId, text })),")
+  const anchor = "roomTodoClear: roomId => after(call('room-todo', { roomId, action: 'clear' })),"
+  if (!out.includes(anchor)) missing('roomTodoClear action', file)
+  out = out.replace(anchor, anchor + "\n    roomTodoAdd: (roomId, text) => after(call('room-todo', { roomId, text })),")
   return out
 }
 

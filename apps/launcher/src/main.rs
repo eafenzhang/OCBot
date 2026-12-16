@@ -558,6 +558,31 @@ fn main() {
     let _ = std::fs::create_dir_all(&data_dir);
     log_line(&format!("version {VERSION}"));
 
+    // Serialize simultaneous launches so only one engine/tray starts. The second launch
+    // waits briefly for the first tray window, then hands over to it.
+    let _launch_lock = if headless {
+        None
+    } else {
+        match tray::acquire_launch_lock() {
+            tray::LaunchLock::Owned(lock) => Some(lock),
+            tray::LaunchLock::Existing => {
+                for _ in 0..80 {
+                    if tray::signal_existing() {
+                        log_line("handed launch to existing tray");
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(150));
+                }
+                if tray::focus_existing_window() {
+                    log_line("focused existing window");
+                } else {
+                    log_line("another instance is still starting");
+                }
+                return;
+            }
+        }
+    };
+
     // A running tray owns the single instance: ask it to focus or reopen the window.
     if !headless && tray::signal_existing() {
         log_line("handed launch to existing tray");

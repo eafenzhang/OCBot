@@ -117,6 +117,9 @@ struct CloseState {
 
 extern "system" {
     fn GetModuleHandleW(name: *const u16) -> HINSTANCE;
+    fn CreateMutexW(attributes: *mut c_void, initial: BOOL, name: *const u16) -> *mut c_void;
+    fn GetLastError() -> DWORD;
+    fn CloseHandle(handle: *mut c_void) -> BOOL;
 }
 
 #[link(name = "user32")]
@@ -375,6 +378,39 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: UINT, w_param: WPARAM, l_par
             }
             DefWindowProcW(hwnd, msg, w_param, l_param)
         }
+    }
+}
+
+// A named mutex keeps two simultaneous launches from both starting an engine before
+// the first tray window exists. The first process owns it for its whole lifetime.
+pub enum LaunchLock {
+    Owned(*mut c_void),
+    Existing,
+}
+
+impl Drop for LaunchLock {
+    fn drop(&mut self) {
+        if let LaunchLock::Owned(handle) = self {
+            if !handle.is_null() {
+                unsafe { CloseHandle(*handle); }
+            }
+        }
+    }
+}
+
+pub fn acquire_launch_lock() -> LaunchLock {
+    unsafe {
+        let name = wide("Local\\OCBotLauncher");
+        let handle = CreateMutexW(std::ptr::null_mut(), 0, name.as_ptr());
+        if handle.is_null() {
+            // If the mutex cannot be created, fall back to the tray-window check.
+            return LaunchLock::Owned(std::ptr::null_mut());
+        }
+        if GetLastError() == 183 {
+            CloseHandle(handle);
+            return LaunchLock::Existing;
+        }
+        LaunchLock::Owned(handle)
     }
 }
 

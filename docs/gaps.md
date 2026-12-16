@@ -189,3 +189,9 @@
 | 已对接 | 86 |
 | 已删除（返回 `bot/unsupported`） | 60 |
 | 未对接（返回 `bot/not-implemented`） | 55 |
+
+### 2026-12-16 修复：会话无法加载（启动崩溃）
+
+- 现象：界面显示「无法加载这段对话」/ 重试无效；浏览器控制台报 `assembleTeamActions: extra action "sessionSkills" collides with a shared action`。
+- 原因：构建期给 `team-core/actions.js` 注入的 `sessionSkills` 与 `classic.extraActions` 已有同名动作冲突，`assembleTeamActions` 在启动时抛错，整个会话视图进入错误边界。
+- 修复：移除重复的 `sessionSkills` 注入（技能列表复用已有 classic extraActions，仅保留发送时引擎的技能激活），UI 重新构建；启动器补命名互斥量 `Local\OCBotLauncher`，避免同时双击启动两个独立 exe 时重复解压/启动引擎。
