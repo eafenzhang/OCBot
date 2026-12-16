@@ -599,6 +599,111 @@ try {
   else start()
 } catch { /* extras are optional */ }
 
+// Saved always-allow permission rules on the About page, with a revoke action.
+try {
+  const ZH = (navigator.language || '').toLowerCase().startsWith('zh')
+  const callBot = async (endpoint, payload = {}) => {
+    const response = await fetch('/api/bot', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ endpoint, payload }),
+    })
+    return response.json()
+  }
+  let card = null
+  function buildCard() {
+    const wrap = document.createElement('div')
+    wrap.setAttribute('data-ocbot-permission-rules', '')
+    wrap.style.cssText = 'margin:12px 0 8px;padding:12px 14px;border:1px solid rgba(128,128,128,.28);border-radius:10px;font-size:13px'
+    const head = document.createElement('div')
+    head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px'
+    const title = document.createElement('div')
+    title.textContent = ZH ? '权限规则' : 'Permission rules'
+    title.style.cssText = 'color:var(--ds-text-secondary,#8a8a8a)'
+    const refresh = document.createElement('button')
+    refresh.type = 'button'
+    refresh.className = 'bt-soft bt-soft-sm'
+    refresh.textContent = ZH ? '刷新' : 'Refresh'
+    head.append(title, refresh)
+    const list = document.createElement('div')
+    list.style.cssText = 'display:flex;flex-direction:column;gap:6px'
+    const note = document.createElement('div')
+    note.style.cssText = 'font-size:12px;opacity:.7;margin-top:6px'
+    note.textContent = ZH ? '在审批卡选择“总是允许”后保存的规则。' : 'Rules saved by choosing Always allow on an approval.'
+    const render = (rules) => {
+      list.textContent = ''
+      if (!Array.isArray(rules) || rules.length === 0) {
+        const empty = document.createElement('div')
+        empty.style.cssText = 'font-size:12px;opacity:.65'
+        empty.textContent = ZH ? '还没有保存的权限规则。' : 'No saved permission rules yet.'
+        list.append(empty)
+        return
+      }
+      for (const rule of rules) {
+        const row = document.createElement('div')
+        row.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap'
+        const name = document.createElement('span')
+        name.textContent = (rule.action || '') + ' → ' + (rule.resource || '*')
+        name.style.cssText = 'font-weight:500;flex:1;min-width:120px;word-break:break-all'
+        const del = document.createElement('button')
+        del.type = 'button'
+        del.className = 'bt-soft bt-soft-sm'
+        del.textContent = ZH ? '撤销' : 'Revoke'
+        let armed = false
+        del.onclick = async () => {
+          if (!armed) {
+            armed = true
+            del.textContent = ZH ? '再点一次撤销' : 'Click again to revoke'
+            setTimeout(() => { armed = false; if (del.isConnected) del.textContent = ZH ? '撤销' : 'Revoke' }, 3000)
+            return
+          }
+          del.disabled = true
+          try {
+            const answer = await callBot('permission-delete', { id: rule.id })
+            if (answer?.ok === true) void reload()
+            else { note.textContent = answer?.error?.message || (ZH ? '撤销失败' : 'Revoke failed'); del.disabled = false }
+          } catch { note.textContent = ZH ? '撤销失败' : 'Revoke failed'; del.disabled = false }
+        }
+        row.append(name, del)
+        list.append(row)
+      }
+    }
+    const reload = async () => {
+      refresh.disabled = true
+      try {
+        const answer = await callBot('permission-list')
+        if (answer?.ok === true) render(answer.value?.rules || [])
+        else note.textContent = answer?.error?.message || (ZH ? '读取失败' : 'Could not load permission rules')
+      } catch {
+        note.textContent = ZH ? '读取失败' : 'Could not load permission rules'
+      } finally {
+        refresh.disabled = false
+      }
+    }
+    refresh.onclick = () => void reload()
+    wrap.append(head, list, note)
+    void reload()
+    return wrap
+  }
+  function place() {
+    const page = document.querySelector('.bt-settings-page[data-page="about"]')
+    if (!page) { card?.remove(); card = null; return }
+    if (card && page.contains(card)) return
+    card = buildCard()
+    const anchor = page.querySelector('[data-ocbot-sessions]') || page.querySelector('[data-ocbot-mcp]')
+    if (anchor && anchor.parentNode === page) page.insertBefore(card, anchor)
+    else page.append(card)
+  }
+  const start = () => {
+    if (typeof MutationObserver !== 'function') return
+    new MutationObserver(place).observe(document.body, { childList: true, subtree: true })
+    place()
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true })
+  else start()
+} catch { /* permission card is optional */ }
+
 // MCP servers on the About page: list status, add or update, connect, disconnect, remove.
 try {
   const ZH = (navigator.language || '').toLowerCase().startsWith('zh')

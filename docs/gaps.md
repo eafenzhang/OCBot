@@ -14,6 +14,14 @@
 | 未对接（返回 `bot/not-implemented`） | 77 |
 | 引擎自定义扩展端点 | 35+ |
 
+## 2026-12-16 再追加：文件编辑、技能、群待办、权限规则、托盘加固
+
+- **Files 文件编辑**：构建期增强 `file-preview.js`，文本/代码/Markdown 等可复制且未截断的文件在预览栏新增「编辑」按钮，弹出模态文本编辑框；Ctrl+S 保存、Esc/取消关闭，保存调用 `workspace-write` 后触发原有 `onReload` 重新读取；错误在弹窗内显示。
+- **技能激活**：正常聊天动作补上 `sessionSkills`（`session-skills`），`/` 菜单会列出 opencode 技能；发送以 `/<技能名>` 开头的消息时引擎先查 `/skill` 并调用 `session-skill` 激活，再正常发送消息。
+- **群待办新增入口**：增强群设置 `GroupTodos` 卡片，增加输入框和添加按钮，调用新增的 `roomTodoAdd` 动作写入 `room-todo`；勾选/删除/清理完成复用原接口。
+- **权限规则**：新增 `permission-list` / `permission-delete` 端点映射 opencode `/permission/saved`；关于页新增「权限规则」卡片，显示 action/resource 并支持二次点击撤销。
+- **托盘加固**：监听 `TaskbarCreated` 消息，资源管理器重启后自动重新添加托盘图标；托盘图标改用 `PrivateExtractIconsW` 按系统小图标尺寸提取，改善高 DPI 清晰度；保留独立 Edge profile 与自带日志。
+
 ## 2026-12-16 追加：Changes 卡片、上下文、MCP、托盘/单实例
 
 - **原生 Changes 卡片**：`history.view` 在最新已完成的助手回复后注入 `workspace/changes` 事件（仅当 opencode `session/diff` 有文件时；seq 稳定、按 diff 指纹递增），原生 `SessionChangesRow` / `ChangesCard` 可打开右侧 `ChangesReview`，通过 `workspace-changes` 按 seq 读取汇总与逐文件 hunk。**限制**：opencode 只提供整个 session 的工作区 diff，没有严格逐轮 diff，卡片显示的是当前会话累计改动。

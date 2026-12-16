@@ -84,6 +84,12 @@ export function ocbotFeatures({ featuresPath }) {
         ], file, missing)
       } else if (file.endsWith('/ds-bot/src/client/text.js')) {
         out = enhanceRunStats(code, file, missing)
+      } else if (file.endsWith('/app/ui/src/file-preview.js')) {
+        out = enhanceFilePreview(code, file, missing)
+      } else if (file.endsWith('/ds-bot/src/client/team-core/actions.js')) {
+        out = enhanceTeamActions(code, file, missing)
+      } else if (file.endsWith('/ds-bot/src/client/group-settings.js')) {
+        out = enhanceGroupTodos(code, file, missing)
       }
 
       // No DSH engine: none of its settings sections has data behind it.
@@ -109,6 +115,102 @@ function enhanceRunStats(code, file, missing) {
   if (!code.includes(anchor)) missing('runStatsOf context block', file)
   const replacement = "  const used = pressure?.projectedTokens ?? pressure?.pressureTokens\n  if (Number.isFinite(used) && pressure.contextWindow > 0) {\n    const bucketText = Array.isArray(values?.contextBuckets)\n      ? values.contextBuckets.slice(0, 4).map((bucket) => String(bucket?.id ?? '') + ' ' + formatTokens(Number(bucket?.tokens) || 0)).filter((line) => line.trim() !== '').join(', ')\n      : ''\n    const baseTitle = t('{used} of {total} tokens of context in use', { used: formatTokens(used), total: formatTokens(pressure.contextWindow) })\n    shown.push({\n      key: 'context',\n      text: t('Context {percent}%', { percent: Math.min(100, Math.round((used / pressure.contextWindow) * 100)) }),\n      title: bucketText === '' ? baseTitle : baseTitle + ' — ' + bucketText,\n    })\n  }\n  const instructions = Array.isArray(values?.instructions) ? values.instructions : []\n  if (instructions.length > 0) {\n    shown.push({\n      key: 'instructions',\n      text: t('{count} instructions', { count: instructions.length }),\n      title: instructions.map((entry) => String(entry?.key ?? entry)).join(', '),\n    })\n  }\n  return shown"
   return code.replace(anchor, replacement)
+}
+
+// Adds a modal text editor to workspace file previews, saving through workspace-write.
+function enhanceFilePreview(code, file, missing) {
+  let out = code
+  const must = (anchor, label) => {
+    if (!out.includes(anchor)) missing(label, file)
+  }
+  const replace = (anchor, next, label) => {
+    must(anchor, label)
+    out = out.replace(anchor, next)
+  }
+  const importAnchor = "import { createPortal } from 'react-dom'\n"
+  replace(importAnchor, importAnchor + "import { call } from '../../../ds-bot/src/client/api.js'\n", 'file preview import')
+  const stateAnchor = "  const [mode, setMode] = useState('preview')\n  const [wordWrap, setWordWrap] = useState(readSavedWrap)\n  const [copied, setCopied] = useState(false)\n  const [interactiveHtml, setInteractiveHtml] = useState(false)"
+  replace(stateAnchor, stateAnchor + "\n  const [editing, setEditing] = useState(false)\n  const [draft, setDraft] = useState('')\n  const [saving, setSaving] = useState(false)\n  const [saveError, setSaveError] = useState('')", 'file preview states')
+  const fnAnchor = "  const defaultApp = openApps.find(app => app.id === defaultAppId) ?? openApps[0] ?? null"
+  const helpers = [
+    "  useEffect(() => { setEditing(false); setSaveError('') }, [file?.root, file?.path, sessionId, botId])",
+    "  const startEdit = () => {",
+    "    setDraft(typeof file?.text === 'string' ? file.text : '')",
+    "    setSaveError('')",
+    "    setEditing(true)",
+    "  }",
+    "  const saveEdit = async () => {",
+    "    if (saving || typeof file?.text !== 'string') return",
+    "    setSaving(true)",
+    "    setSaveError('')",
+    "    try {",
+    "      const answer = await call('workspace-write', { sessionId, path: file.path, text: draft, ...(file.root ? { root: file.root } : {}), ...(botId ? { botId } : {}) })",
+    "      if (answer?.ok !== true) throw new Error(answer?.error?.message || 'Could not save this file')",
+    "      setEditing(false)",
+    "      if (typeof onReload === 'function') onReload()",
+    "    } catch (failure) {",
+    "      setSaveError(failure?.message ?? String(failure))",
+    "    } finally {",
+    "      setSaving(false)",
+    "    }",
+    "  }",
+    "",
+  ].join('\n')
+  replace(fnAnchor, helpers + fnAnchor, 'file preview functions')
+  const copyAnchor = "      canCopyText ? h('button', {\n        type: 'button',\n        className: 'bt-icon-btn dsb-pv-copy',"
+  const editButton = "      canCopyText && !hasMoreText ? h('button', {\n        type: 'button',\n        className: 'bt-soft bt-soft-sm dsb-pv-edit-btn',\n        disabled: loading === true || saving,\n        onClick: startEdit,\n      }, t('Edit')) : null,\n"
+  replace(copyAnchor, editButton + copyAnchor, 'file preview edit button')
+  const returnAnchor = "  return h('div', { className: 'dsb-pv' },\n    h('div', { className: 'dsb-pv-bar' },"
+  const overlay = [
+    "  return h('div', { className: 'dsb-pv' },",
+    "    editing ? createPortal(h('div', { style: { position: 'fixed', inset: 0, zIndex: 10000, background: 'rgba(0,0,0,.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px' }, onMouseDown: (event) => { if (event.target === event.currentTarget && !saving) setEditing(false) } },",
+    "      h('div', { style: { width: 'min(920px, 94vw)', height: 'min(78vh, 760px)', display: 'flex', flexDirection: 'column', gap: '10px', padding: '14px', background: 'var(--bt-card, #1b1f27)', color: 'var(--bt-ink, #e6e8ee)', border: '1px solid rgba(128,128,128,.35)', borderRadius: '12px', boxShadow: '0 16px 48px rgba(0,0,0,.35)' } },",
+    "        h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' } },",
+    "          h('span', { style: { fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, file.path || file.name),",
+    "          h('span', { style: { fontSize: '12px', opacity: 0.7 } }, t('Edit'))),",
+    "        h('textarea', { value: draft, autoFocus: true, spellCheck: false, disabled: saving, onChange: (event) => setDraft(event.target.value), onKeyDown: (event) => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); void saveEdit() } else if (event.key === 'Escape' && !saving) { setEditing(false) } }, style: { flex: 1, width: '100%', boxSizing: 'border-box', resize: 'none', padding: '10px', borderRadius: '8px', border: '1px solid rgba(128,128,128,.35)', background: 'transparent', color: 'inherit', font: '12px/1.5 Consolas, monospace', outline: 'none' } }),",
+    "        saveError ? h('div', { role: 'alert', style: { color: 'var(--bt-danger, #e05561)', fontSize: '12px' } }, saveError) : null,",
+    "        h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px' } },",
+    "          h('span', { style: { marginRight: 'auto', fontSize: '12px', opacity: 0.6 } }, 'Ctrl+S'),",
+    "          h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: saving, onClick: () => setEditing(false) }, t('Cancel')),",
+    "          h('button', { type: 'button', className: 'bt-send bt-soft-sm', disabled: saving, onClick: () => void saveEdit() }, saving ? t('Saving…') : t('Save'))))), document.body) : null,",
+    "    h('div', { className: 'dsb-pv-bar' },",
+  ].join('\n')
+  replace(returnAnchor, overlay, 'file preview return')
+  return out
+}
+
+// Normal chat actions need skill listing and a way to add group to-dos from the panel.
+function enhanceTeamActions(code, file, missing) {
+  let out = code
+  const anchor1 = "runStats: botId => call('run-stats', { botId }),"
+  if (!out.includes(anchor1)) missing('runStats action', file)
+  out = out.replace(anchor1, anchor1 + "\n    sessionSkills: sessionId => call('session-skills', { sessionId }),")
+  const anchor2 = "roomTodoClear: roomId => after(call('room-todo', { roomId, action: 'clear' })),"
+  if (!out.includes(anchor2)) missing('roomTodoClear action', file)
+  out = out.replace(anchor2, anchor2 + "\n    roomTodoAdd: (roomId, text) => after(call('room-todo', { roomId, text })),")
+  return out
+}
+
+// Lets the group settings to-do card add an item as well as check/remove existing ones.
+function enhanceGroupTodos(code, file, missing) {
+  const anchor = "    todos.length === 0\n      ? h('div', { className: 'bt-gt-empty' }, t('No shared to-dos yet. Ask a Bot in this group to add one.'))"
+  if (!code.includes(anchor)) missing('group todos empty branch', file)
+  const form = [
+    "    typeof actions?.roomTodoAdd === 'function'",
+    "      ? h('form', { className: 'bt-gt-add', style: { display: 'flex', gap: '6px', marginBottom: '8px' }, onSubmit: (event) => {",
+    "          event.preventDefault()",
+    "          const input = event.currentTarget.querySelector('input[name=\"todo\"]')",
+    "          const text = String(input?.value ?? '').trim()",
+    "          if (text === '') return",
+    "          input.value = ''",
+    "          void actions.roomTodoAdd(room.id, text).catch(() => {})",
+    "        } },",
+    "        h('input', { name: 'todo', type: 'text', className: 'bt-input', placeholder: t('Add a shared to-do'), 'aria-label': t('Add a shared to-do'), maxLength: 200, style: { flex: '1', minWidth: '0' } }),",
+    "        h('button', { type: 'submit', className: 'bt-soft bt-soft-sm' }, t('Add')))",
+    "      : null,",
+  ].join('\n')
+  return code.replace(anchor, form + "\n" + anchor)
 }
 
 // Inserts the removed-page set before `anchor` and appends a filter to the array literal

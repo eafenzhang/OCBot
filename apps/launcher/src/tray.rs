@@ -9,7 +9,7 @@ use std::ffi::c_void;
 use std::os::windows::process::CommandExt;
 use std::process::Command;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::atomic::{AtomicU16, AtomicU32, Ordering};
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -53,6 +53,7 @@ const TRAY_UID: UINT = 1;
 
 static TRAY_PORT: AtomicU16 = AtomicU16::new(0);
 static TRAY_PROFILE: OnceLock<PathBuf> = OnceLock::new();
+static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 
 #[repr(C)]
 struct POINT {
@@ -156,6 +157,9 @@ extern "system" {
     fn DestroyMenu(menu: HMENU) -> BOOL;
     fn GetCursorPos(point: *mut POINT) -> BOOL;
     fn LoadIconW(instance: HINSTANCE, name: *const u16) -> HICON;
+    fn RegisterWindowMessageW(name: *const u16) -> UINT;
+    fn GetSystemMetrics(index: i32) -> i32;
+    fn PrivateExtractIconsW(file: *const u16, index: i32, width: i32, height: i32, icon: *mut HICON, icon_id: *mut UINT, icons: UINT, flags: UINT) -> UINT;
 }
 
 #[link(name = "shell32")]
@@ -183,6 +187,16 @@ fn current_exe() -> Option<std::path::PathBuf> {
 unsafe fn load_tray_icon() -> HICON {
     if let Some(path) = current_exe() {
         let file = wide(&path.to_string_lossy());
+        // Ask for the shell's small-icon size so high-DPI displays do not blur the icon.
+        let size_x = GetSystemMetrics(49); // SM_CXSMICON
+        let size_y = GetSystemMetrics(50); // SM_CYSMICON
+        if size_x > 0 && size_y > 0 {
+            let mut icon: HICON = std::ptr::null_mut();
+            let mut icon_id: UINT = 0;
+            if PrivateExtractIconsW(file.as_ptr(), 0, size_x, size_y, &mut icon, &mut icon_id, 1, 0) > 0 && !icon.is_null() {
+                return icon;
+            }
+        }
         let mut large: HICON = std::ptr::null_mut();
         let mut small: HICON = std::ptr::null_mut();
         if ExtractIconExW(file.as_ptr(), 0, &mut large, &mut small, 1) > 0 {
@@ -352,7 +366,15 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: UINT, w_param: WPARAM, l_par
             PostQuitMessage(0);
             0
         }
-        _ => DefWindowProcW(hwnd, msg, w_param, l_param),
+        _ => {
+            let created = TASKBAR_CREATED.load(Ordering::Relaxed);
+            if created != 0 && msg == created {
+                // Explorer restarted and dropped every notification icon; put ours back.
+                add_tray(hwnd);
+                return 0;
+            }
+            DefWindowProcW(hwnd, msg, w_param, l_param)
+        }
     }
 }
 
@@ -370,6 +392,8 @@ pub fn run(port: u16, profile_dir: PathBuf) -> bool {
     unsafe {
         let instance = GetModuleHandleW(std::ptr::null());
         let class = wide(TRAY_CLASS);
+        let taskbar_message = RegisterWindowMessageW(wide("TaskbarCreated").as_ptr());
+        TASKBAR_CREATED.store(taskbar_message, Ordering::Relaxed);
         let class_struct = WNDCLASSW {
             style: 0,
             lpfn_wnd_proc: Some(wnd_proc),

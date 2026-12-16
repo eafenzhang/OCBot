@@ -44,6 +44,7 @@ export const MVP_ENDPOINTS = new Set([
   'usage', 'side-new', 'side-ask', 'side-cancel', 'side-close', 'btw-delete', 'changes-check', 'workspace-changes',
   'section-save', 'section-order', 'section-delete',
   'avatar-library', 'avatar-import', 'avatar-delete', 'avatar',
+  'permission-list', 'permission-delete',
   'mcp-list', 'mcp-save', 'mcp-delete', 'mcp-connect', 'mcp-disconnect',
   'session-export', 'session-import', 'vcs-info', 'worktree-list', 'worktree-create', 'worktree-remove', 'worktree-switch',
   'automation-list', 'automation-create', 'automation-update', 'automation-delete', 'automation-action',
@@ -436,6 +437,20 @@ export function createHandlers(ctx) {
         attached.push(entry)
       }
 
+      // A leading /name that names an opencode skill activates it before the prompt.
+      if (text.startsWith('/')) {
+        const token = /^\/([^\s]+)/.exec(text)?.[1]
+        if (token !== undefined) {
+          const raw = await opencode.request('/skill').catch(() => undefined)
+          const list = Array.isArray(raw) ? raw : (raw?.data ?? [])
+          const skill = (Array.isArray(list) ? list : []).find((entry) => entry?.name === token || entry?.id === token)
+          if (skill?.id !== undefined && skill.id !== '') {
+            await opencode.activateSkill(sessionId, { id: String(skill.id) }).catch((error) => {
+              ctx.log('warn', 'skill activation failed', { sessionId, skill: token, message: error?.message })
+            })
+          }
+        }
+      }
       const prompt = { text }
       if (attached.length > 0) prompt.files = attached.map((entry) => staged.promptFile(entry))
       if (typeof body.requestId === 'string' && body.requestId !== '') prompt.id = body.requestId
@@ -1463,6 +1478,27 @@ export function createHandlers(ctx) {
     ['section-delete', async (body) => {
       sections.remove(String(body?.id ?? ''))
       return Array.isArray(team.state.sections) ? team.state.sections : []
+    }],
+
+    // Saved "always allow" permission rules from opencode, shown on the About page.
+    ['permission-list', async () => {
+      const raw = await opencode.savedPermissions().catch(() => undefined)
+      const list = Array.isArray(raw) ? raw : (raw?.data ?? [])
+      const rules = (Array.isArray(list) ? list : [])
+        .map((entry) => ({
+          id: String(entry?.id ?? ''),
+          action: String(entry?.action ?? ''),
+          resource: String(entry?.resource ?? ''),
+          createdAt: Number(entry?.time?.created) || 0,
+        }))
+        .filter((entry) => entry.id !== '')
+      return { rules }
+    }],
+    ['permission-delete', async (body) => {
+      const id = String(body?.id ?? '').trim()
+      if (id === '') return fail('Missing permission rule', 'bot/invalid')
+      await opencode.removeSavedPermission(id)
+      return true
     }],
 
     // Context instructions and queued inbox items for a session.

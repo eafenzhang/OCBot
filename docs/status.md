@@ -68,6 +68,14 @@
 - 新 API：`session-instructions*`、`session-inbox*`、`session-skill`、`workspace-write`、`workspace-find`
 - 启动器：原生托盘图标（打开/退出菜单）+ 单实例：第二次启动聚焦/恢复已开窗口或重新打开，引擎空闲退出后可自动重启；Edge app 使用独立 profile `%APPDATA%\OCBot\edge`，已实测托盘重开
 
+## 第三批接入（2026-12-16）
+
+- Files 预览新增编辑模态框（Ctrl+S 保存 -> workspace-write -> 自动重载）
+- 正常聊天 `/` 菜单列出 opencode 技能；发送 `/<技能名>` 激活 session-skill
+- 群设置待办卡片可新增待办（roomTodoAdd -> room-todo）
+- 关于页权限规则卡片（permission-list/permission-delete，二次确认撤销）
+- 托盘支持 TaskbarCreated 重挂与高 DPI 小图标提取
+
 ## 已知问题
 
 | 问题 | 影响 | 位置 |
