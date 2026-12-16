@@ -101,3 +101,10 @@ DS Bot 自带的更新区块会被隐藏——它绑定的是这套构建里不�
 「已关闭更新检查」，与本产品矛盾。
 
 启动器的自动检查（见上）与这个按钮互不依赖：按钮给用户主动确认，启动器负责后台下载。
+## 默认在线更新（GitHub Releases）
+
+- 默认清单地址已内置：`https://github.com/eafenzhang/OCBot/releases/latest/download/manifest.json`
+- 启动器和引擎在未配置 `OCBOT_UPDATE_URL` / `settings.json` 时会自动使用该地址；仍可通过环境变量或关于页的更新源覆盖。
+- 发版：先 `scripts\package-three.ps1` 生成 3 个产物，再运行 `scripts\publish-github-release.ps1`，脚本会生成 slim payload 更新 zip + manifest.json，并用 `gh release create/upload` 发布到 GitHub Releases。
+- 更新 zip 只包含启动器/引擎/UI（不含 `resources\opencode`），`apply-update.ps1` 合并覆盖安装目录，因此完整版与独立版安装都能安全更新。
+- 升级版本时同步修改 `Cargo.toml` 与 `packaging/ocbot.iss` 的版本号，再发布新 tag。

@@ -1,5 +1,7 @@
 # OC Bot
 
+[GitHub 仓库](https://github.com/eafenzhang/OCBot) · [发布与更新](https://github.com/eafenzhang/OCBot/releases)
+
 OC Bot 是一个桌面端 AI 团队工作台：**Rune 原生壳 + opencode 服务 + DS Bot 前端**。
 
 当前已实现 DS Bot 0.4.12 界面 + opencode 兼容引擎，提供 Rune 插件与独立 Windows 程序（含单文件 exe、运行时自动识别与在线安装）。

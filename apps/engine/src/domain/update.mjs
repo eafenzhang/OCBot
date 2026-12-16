@@ -8,6 +8,8 @@ import { createPublicKey, verify } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
+const DEFAULT_UPDATE_URL = 'https://github.com/eafenzhang/OCBot/releases/latest/download/manifest.json'
+
 const parseVersion = (value) => String(value ?? '')
   .split('.')
   .map((part) => Number.parseInt(part, 10) || 0)
@@ -53,6 +55,7 @@ export function createUpdate({ dataDir, log, version }) {
       const stored = await readSettings(dataDir)
       const view = {}
       for (const key of ALLOWED) view[key] = typeof stored[key] === 'string' ? stored[key] : ''
+      if (view.updateUrl === '') view.updateUrl = DEFAULT_UPDATE_URL
       return view
     },
 
@@ -61,7 +64,7 @@ export function createUpdate({ dataDir, log, version }) {
       for (const key of ALLOWED) {
         if (typeof patch?.[key] !== 'string') continue
         const value = patch[key].trim()
-        if (value === '') delete stored[key]
+        if (value === '' || (key === 'updateUrl' && value === DEFAULT_UPDATE_URL)) delete stored[key]
         else stored[key] = value
       }
       await writeFile(settingsPath, JSON.stringify(stored, null, 2) + '\n', 'utf8')
@@ -71,7 +74,7 @@ export function createUpdate({ dataDir, log, version }) {
 
     async check() {
       const settings = await readSettings(dataDir)
-      const url = process.env.OCBOT_UPDATE_URL || settings.updateUrl || ''
+      const url = process.env.OCBOT_UPDATE_URL || settings.updateUrl || DEFAULT_UPDATE_URL
       if (url === '') return { available: false, current, enabled: false, reason: 'no updateUrl configured' }
 
       let manifest

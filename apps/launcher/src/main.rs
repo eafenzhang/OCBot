@@ -327,14 +327,20 @@ fn newer(remote: &str, local: &str) -> bool {
     a > b
 }
 
+const DEFAULT_UPDATE_URL: &str = "https://github.com/eafenzhang/OCBot/releases/latest/download/manifest.json";
+
 fn settings_update_url(data_dir: &PathBuf) -> Option<String> {
     if let Some(url) = std::env::var_os("OCBOT_UPDATE_URL") {
         if !url.is_empty() {
             return Some(url.to_string_lossy().into_owned());
         }
     }
-    let text = std::fs::read_to_string(data_dir.join("settings.json")).ok()?;
-    json_string(&text, "updateUrl").filter(|url| !url.trim().is_empty())
+    if let Ok(text) = std::fs::read_to_string(data_dir.join("settings.json")) {
+        if let Some(url) = json_string(&text, "updateUrl").filter(|url| !url.trim().is_empty()) {
+            return Some(url);
+        }
+    }
+    Some(DEFAULT_UPDATE_URL.to_string())
 }
 
 // Console-subsystem children (curl, powershell, tar) must never flash a console window

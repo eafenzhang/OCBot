@@ -8,7 +8,7 @@
 param(
   [string]$Version,
   [string]$BaseUrl = '',
-  [string]$Payload = (Join-Path (Split-Path -Parent $PSScriptRoot) 'dist\OCBot'),
+  [string]$Payload = (Join-Path (Split-Path -Parent $PSScriptRoot) 'dist\OCBot-slim'),
   # Ed25519 private key (PEM); without it the manifest is published unsigned.
   [string]$SignKey = ''
 )
