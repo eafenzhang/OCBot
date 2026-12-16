@@ -45,8 +45,12 @@ try {
   $assets += (Join-Path $dist "release\OCBot-$Version-win-x64.zip")
   $assets += (Join-Path $dist 'release\manifest.json')
 
-  $existing = & gh release view $tag --repo $Repo 2>$null
-  if ($LASTEXITCODE -eq 0) {
+  $previousErrorAction = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  & gh release view $tag --repo $Repo *> $null
+  $releaseExists = ($LASTEXITCODE -eq 0)
+  $ErrorActionPreference = $previousErrorAction
+  if ($releaseExists) {
     & gh release upload $tag @assets --repo $Repo --clobber
     if ($LASTEXITCODE -ne 0) { throw 'gh release upload failed' }
   } else {
