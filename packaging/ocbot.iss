@@ -7,7 +7,7 @@
 ; and start its engine without admin rights.
 
 #define MyAppName "OC Bot"
-#define MyAppVersion "0.1.1"
+#define MyAppVersion "0.1.3"
 #define MyAppPublisher "OC Bot"
 #define MyAppExeName "OCBot.exe"
 

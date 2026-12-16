@@ -4,11 +4,11 @@
 
 import { dirname, join } from 'node:path'
 import { exec } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { NOT_IMPLEMENTED, UNSUPPORTED, fail } from '../http/envelope.mjs'
+import { NOT_IMPLEMENTED, UNSUPPORTED, fail, ok } from '../http/envelope.mjs'
 import { botView, buildState, effortList, modelRefOf } from '../domain/state.mjs'
 
 // DS Bot's own services: secrets, connectors, mail, phone pairing, IM bridges, its open
@@ -136,6 +136,17 @@ export function createHandlers(ctx) {
     let out = ''
     for (let i = 0; i < 26; i += 1) out += alphabet[bytes[i] % alphabet.length]
     return prefix + out
+  }
+
+  // DS Bot's requestId is a UUID; opencode requires prompt message ids with the msg_ prefix.
+  // Derive the id from requestId so a retried send keeps the same message id.
+  const promptMessageId = (requestId) => {
+    if (requestId.startsWith('msg_')) return requestId
+    const alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
+    const digest = createHash('sha256').update(requestId).digest()
+    let out = ''
+    for (let i = 0; i < 26; i += 1) out += alphabet[digest[i] % alphabet.length]
+    return 'msg_' + out
   }
 
   // Two imports of the same export must not collide with the original session or its
@@ -466,6 +477,16 @@ export function createHandlers(ctx) {
     return (page?.data ?? []).find((message) => message?.type === 'assistant' && message.model)?.model
   }
 
+  // DS Bot keys the roster on the model catalog too, so a catalog that fills in after
+  // boot makes its next pull replace an empty model picker.
+  const modelsSignature = (models, model) => {
+    const ref = modelRefOf(model) ?? 'none'
+    const catalogKey = (Array.isArray(models) ? models : [])
+      .map((entry) => `${entry?.ref ?? ''}${entry?.needsKey ? '!' : ''}`)
+      .join(',')
+    return `${catalogKey}|${ref}`
+  }
+
   const handlers = new Map([
     ['state', async () => {
       await team.ensure()
@@ -474,7 +495,7 @@ export function createHandlers(ctx) {
         await approvals.sync(main.sessionId)
         await forms.sync(main.sessionId)
       }
-      const models = await catalog.list()
+      const models = catalog.peek()
       let model = await mainModel()
 
       // A fresh Bot has no model of its own. Without one the UI shows its "pick a model"
@@ -498,7 +519,9 @@ export function createHandlers(ctx) {
         }
       }
 
-      return buildState(team, { model, models, approvals: approvals.view(), questions: forms.view(), sideChats: side.view() })
+      const state = buildState(team, { model, models, approvals: approvals.view(), questions: forms.view(), sideChats: side.view() })
+      state.modelsKey = modelsSignature(models, model)
+      return state
     }],
 
     ['chat', async (body) => {
@@ -581,7 +604,7 @@ export function createHandlers(ctx) {
       }
       const prompt = { text }
       if (attached.length > 0) prompt.files = attached.map((entry) => staged.promptFile(entry))
-      if (typeof body.requestId === 'string' && body.requestId !== '') prompt.id = body.requestId
+      if (typeof body.requestId === 'string' && body.requestId !== '') prompt.id = promptMessageId(body.requestId)
       const answer = await opencode.prompt(sessionId, prompt)
       for (const entry of attached) void staged.release(entry.id)
       return { sessionId, messageId: answer?.data?.id ?? null }
@@ -628,13 +651,14 @@ export function createHandlers(ctx) {
     ['models', async () => {
       await team.ensure()
       // Must match `state.modelsKey`, or the UI re-pulls state forever.
-      return { modelsKey: modelRefOf(await mainModel()) ?? 'none' }
+      const model = await mainModel()
+      return { modelsKey: modelsSignature(catalog.peek(), model) }
     }],
     // The reasoning levels opencode advertises for a model (its `variants`), which is
     // what the composer's effort picker shows.
     ['efforts', async (body) => {
       const ref = typeof body.ref === 'string' ? body.ref : ''
-      const entry = (await catalog.list()).find((model) => model.ref === ref)
+      const entry = catalog.peek().find((model) => model.ref === ref)
       return { efforts: effortList(entry?.efforts) }
     }],
     ['notices', async () => ({ notices: [] })],
@@ -995,12 +1019,18 @@ export function createHandlers(ctx) {
           fields: ['key'],
         }
       }
+      const served = provider.models.map((model) => ({ id: model.id, ref: model.ref, name: model.name }))
       return {
         id: provider.id,
+        name: provider.name,
+        family: null,
+        declared: false,
+        writable: false,
+        removable: false,
         displayName: { value: provider.name },
         baseURL: { value: configured?.settings?.baseURL ?? configured?.options?.baseURL ?? '' },
         api: { value: '', choices: [] },
-        models: { user: provider.models.map((model) => model.id) },
+        models: { user: provider.models.map((model) => model.id), overrides: null, inherited: [], installed: [], served, defaults: { ...PROVIDER_DEFAULTS }, reasoningLevels: [], levelsOnly: false, listable: false, hasCatalog: false, maxModels: 500 },
         key: provider.key,
         fields: ['key'],
       }
@@ -1927,23 +1957,23 @@ export function createHandlers(ctx) {
           const response = await fetch(url, { headers, signal: AbortSignal.timeout(15_000) })
           const latencyMs = Date.now() - started
           if (!response.ok) {
-            return { ok: false, mode: model ? 'model' : 'models', ...(model ? { model } : {}), status: response.status, statusCode: response.status, latencyMs, error: 'HTTP ' + response.status }
+            return ok({ ok: false, mode: model ? 'model' : 'models', ...(model ? { model } : {}), status: response.status, statusCode: response.status, latencyMs, error: 'HTTP ' + response.status })
           }
           const json = await response.json().catch(() => ({}))
           const count = Array.isArray(json?.data) ? json.data.length : (Array.isArray(json?.models) ? json.models.length : undefined)
-          return { ok: true, mode: model ? 'model' : 'models', ...(model ? { model } : {}), ...(count === undefined ? {} : { count }), latencyMs }
+          return ok({ ok: true, mode: model ? 'model' : 'models', ...(model ? { model } : {}), ...(count === undefined ? {} : { count }), latencyMs })
         } catch (error) {
-          return { ok: false, mode: model ? 'model' : 'models', ...(model ? { model } : {}), latencyMs: Date.now() - started, error: error?.message ?? 'Connection failed' }
+          return ok({ ok: false, mode: model ? 'model' : 'models', ...(model ? { model } : {}), latencyMs: Date.now() - started, error: error?.message ?? 'Connection failed' })
         }
       }
       const view = await providersView().catch(() => ({ providers: [] }))
       const provider = view.providers.find((entry) => entry.id === String(body.provider ?? ''))
       const latencyMs = Date.now() - started
-      if (provider === undefined) return { ok: false, mode: model ? 'model' : 'models', ...(model ? { model } : {}), latencyMs, error: 'Unknown provider' }
+      if (provider === undefined) return ok({ ok: false, mode: model ? 'model' : 'models', ...(model ? { model } : {}), latencyMs, error: 'Unknown provider' })
       if (model !== undefined && !provider.models.some((entry) => entry.id === model || entry.ref === model)) {
-        return { ok: false, mode: 'model', model, latencyMs, error: 'Unknown model' }
+        return ok({ ok: false, mode: 'model', model, latencyMs, error: 'Unknown model' })
       }
-      return { ok: true, mode: model ? 'model' : 'models', ...(model ? { model } : {}), count: provider.models.length, latencyMs }
+      return ok({ ok: true, mode: model ? 'model' : 'models', ...(model ? { model } : {}), count: provider.models.length, latencyMs })
     }],
 
     ['dismiss-view', async (body) => {

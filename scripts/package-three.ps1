@@ -1,7 +1,7 @@
 # Builds the three distributable OC Bot artifacts and keeps dist clean:
-#   OCBot-Standalone-0.1.1.exe
-#   OCBot-Standalone-Setup-0.1.1.exe
-#   OCBot-Setup-0.1.1.exe
+#   OCBot-Standalone-0.1.3.exe
+#   OCBot-Standalone-Setup-0.1.3.exe
+#   OCBot-Setup-0.1.3.exe
 #
 # Intermediate payload folders, zips and the loose engine are removed after the Inno
 # Setup installers are compiled.
@@ -28,9 +28,9 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'full installer build failed' }
 
   $keep = @(
-    'OCBot-Setup-0.1.1.exe',
-    'OCBot-Standalone-0.1.1.exe',
-    'OCBot-Standalone-Setup-0.1.1.exe'
+    'OCBot-Setup-0.1.3.exe',
+    'OCBot-Standalone-0.1.3.exe',
+    'OCBot-Standalone-Setup-0.1.3.exe'
   )
   Get-ChildItem $dist -ErrorAction SilentlyContinue | Where-Object { $keep -notcontains $_.Name } | ForEach-Object {
     Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue

@@ -9,7 +9,7 @@ use std::ffi::c_void;
 use std::os::windows::process::CommandExt;
 use std::process::Command;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU16, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicUsize, Ordering};
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -54,6 +54,7 @@ const TRAY_UID: UINT = 1;
 static TRAY_PORT: AtomicU16 = AtomicU16::new(0);
 static TRAY_PROFILE: OnceLock<PathBuf> = OnceLock::new();
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
+static WINDOW_ICON: AtomicUsize = AtomicUsize::new(0);
 
 #[repr(C)]
 struct POINT {
@@ -163,6 +164,8 @@ extern "system" {
     fn RegisterWindowMessageW(name: *const u16) -> UINT;
     fn GetSystemMetrics(index: i32) -> i32;
     fn PrivateExtractIconsW(file: *const u16, index: i32, width: i32, height: i32, icon: *mut HICON, icon_id: *mut UINT, icons: UINT, flags: UINT) -> UINT;
+    fn SendMessageW(hwnd: HWND, msg: UINT, w_param: WPARAM, l_param: LPARAM) -> LRESULT;
+    fn GetDpiForWindow(hwnd: HWND) -> UINT;
 }
 
 #[link(name = "shell32")]
@@ -256,6 +259,53 @@ unsafe extern "system" fn enum_focus(hwnd: HWND, l_param: LPARAM) -> BOOL {
         return 0;
     }
     1
+}
+
+// Edge app windows take their taskbar icon from the page favicon, which Chromium
+// rasterises at the wrong size on Windows. Set the window icon from our own resource
+// so the taskbar uses an exact-size frame.
+unsafe fn window_icon(hwnd: HWND) -> HICON {
+    let cached = WINDOW_ICON.load(Ordering::Relaxed);
+    if cached != 0 { return cached as HICON; }
+    let dpi = GetDpiForWindow(hwnd);
+    let scale = if dpi > 0 { dpi as f64 / 96.0 } else { 1.0 };
+    let size = ((24.0 * scale).round() as i32).clamp(16, 256);
+    if let Some(path) = current_exe() {
+        let file = wide(&path.to_string_lossy());
+        let mut icon: HICON = std::ptr::null_mut();
+        let mut icon_id: UINT = 0;
+        if PrivateExtractIconsW(file.as_ptr(), 0, size, size, &mut icon, &mut icon_id, 1, 0) > 0 && !icon.is_null() {
+            WINDOW_ICON.store(icon as usize, Ordering::Relaxed);
+            super::log_line(&format!("window icon loaded {}px", size));
+            return icon;
+        }
+        super::log_line("window icon load failed");
+    }
+    std::ptr::null_mut()
+}
+
+unsafe extern "system" fn enum_set_icon(hwnd: HWND, _l_param: LPARAM) -> BOOL {
+    if window_matches(hwnd) {
+        let icon = window_icon(hwnd);
+        if !icon.is_null() {
+            SendMessageW(hwnd, 0x0080, 1, icon as LPARAM);
+            SendMessageW(hwnd, 0x0080, 0, icon as LPARAM);
+            static ONCE: AtomicBool = AtomicBool::new(false);
+            if !ONCE.swap(true, Ordering::Relaxed) {
+                super::log_line("window icon applied");
+            }
+        }
+    }
+    1
+}
+
+pub(crate) fn apply_window_icon_when_ready() {
+    std::thread::spawn(|| {
+        for _ in 0..80 {
+            unsafe { EnumWindows(Some(enum_set_icon), 0); }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    });
 }
 
 pub fn focus_existing_window() -> bool {

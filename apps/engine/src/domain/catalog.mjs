@@ -80,5 +80,13 @@ export function createCatalog({ opencode, log }) {
     cache = { at: 0, models: [] }
   }
 
-  return { list, invalidate }
+  // State answers from the cache immediately; a cold opencode server warms it in the
+  // background so the window is not held up for several seconds on boot.
+  function peek() {
+    if (cache.models.length > 0 && Date.now() - cache.at < TTL_MS) return cache.models
+    if (reading === null) void list().catch(() => {})
+    return cache.models
+  }
+
+  return { list, peek, invalidate }
 }

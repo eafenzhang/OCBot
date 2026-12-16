@@ -540,7 +540,10 @@ pub(crate) fn open_window(port: u16, profile_dir: &std::path::Path) {
         .arg(format!("--user-data-dir={}", profile_dir.display()))
         .spawn()
     {
-        Ok(child) => log_line(&format!("window opened by {} (pid {})", program.display(), child.id())),
+        Ok(child) => {
+            log_line(&format!("window opened by {} (pid {})", program.display(), child.id()));
+            tray::apply_window_icon_when_ready();
+        }
         Err(error) => log_line(&format!("window failed ({}): {error}", program.display())),
     }
 }

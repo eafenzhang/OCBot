@@ -244,3 +244,30 @@
 - 编辑已有自定义服务商：provider-save 基于 opencode.json 原始条目合并修改，保留模型字段；保存/移除 key；删除最后一个自定义服务商时清理空的 providers 字段。
 - 添加服务商列表：providers 的 addable 不再为空，提供 DeepSeek、OpenAI、Z.AI、智谱、Qwen、StepFun、Volcengine、MiniMax、Kimi 等 OpenAI 兼容预设与自定义接口；provider-detail 为预设返回预填模板。
 - 浏览器实测：添加服务商页出现预设与自定义接口；自定义服务商可添加模型并保存；已有服务商可修改名称/地址并保存；无控制台错误。
+
+## 2026-12-16 第十批：修复 OpenCode Go 服务商详情
+
+- 托管服务商 provider-detail 补全 models.served 与只读模型列表，OpenCode Go 不再显示 0 个模型。
+- provider-test 返回值显式包进 value 信封，修复测试连接成功却显示“连接失败”的问题。
+- 浏览器实测：OpenCode Go 显示 2 个模型，测试显示“已连通 · deepseek-v4.1-flash”。
+- 版本号升级到 0.1.2。
+
+## 2026-12-16 第十一批：修复发送消息报错
+
+- send 把 DS Bot 的 UUID requestId 转成 opencode 要求的 msg_ 前缀消息 ID（由 requestId 哈希派生，重试保持相同 ID）。
+- 修复 opencode 返回 InvalidRequestError: Expected a string starting with \"msg_\" at [\"id\"] 的问题。
+- 引擎实测：send 返回 ok=true 与 msg_ 开头的 messageId。
+- 版本号升级到 0.1.3。
+
+## 2026-12-16 第十二批：启动加载优化
+
+- 启动时 state 不再阻塞等待 opencode 模型目录（原先最多等待 8 秒）；先用缓存立即返回，后台继续刷新目录。
+- modelsKey 改为目录签名 + 默认模型，目录稍后加载完成后 UI 轮询能刷新模型列表（与 DS Bot host 语义一致）。
+- 实测首屏 state 响应 182ms（原 ~8s），约 13 秒后模型目录自动补齐为 2 个模型。
+- 这些改动随 0.1.3 一起发布。
+
+## 2026-12-16 第十三批：使用 OpenCode Rune 图标并修复任务栏图标模糊
+
+- 图标改为直接取用 OpenCode Rune 安装目录的 notification-icon.png，重新生成多尺寸 ICO（含 24/30/36/42 等任务栏/DPI 尺寸）与 UI 图标资源。
+- 启动器在打开 Edge 应用窗口后通过 WM_SETICON 设置按窗口 DPI 尺寸加载的图标，解决 Edge 使用 favicon 缩放导致任务栏图标模糊的问题。
+- 这些改动随 0.1.3 一起发布。

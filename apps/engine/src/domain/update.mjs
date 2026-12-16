@@ -44,7 +44,7 @@ async function readText(url) {
 }
 
 export function createUpdate({ dataDir, log, version }) {
-  const current = String(version ?? '0.1.1')
+  const current = String(version ?? '0.1.3')
   const settingsPath = join(dataDir, 'settings.json')
 
   // Only the two keys this feature owns; the rest of the file is written back untouched.
