@@ -55,6 +55,58 @@
 - ~~上游旧定时任务页协议 `schedule-*`~~：已映射 opencode automations，原生 设置→团队→定时任务 / Bot 设置卡片 / `+` 菜单可用
 - **其他**：`section-*`（侧栏分组，当前无 UI）等
 
+## 2026-12-16 再核查：还能接入的功能
+
+原生 Files/Terminal/Scheduled tasks 已接入后，契约剩 77 个未对接端点，opencode 侧和交付侧还有以下可做项。
+
+### A. 有原生界面或明确产品入口的（优先）
+
+| 能力 | 现状 / 数据源 | 可接入内容 | 估时 |
+| --- | --- | --- | --- |
+| 记忆系统 | `memory-*`（11 个）未对接；DS Bot 有原生 Memory 面板/卡片 | 引擎本地存储（`memory.json` 或 `AGENTS.md` 索引）+ 11 个端点，打开 `state.memory` 即恢复记忆卡片 | 2–3 天 |
+| 旁支对话 / By-the-way | `side-ask` `side-cancel` `side-close` `side-new` `btw-delete` | 每条旁支用独立 opencode session，主会话不中断 | 1.5–2 天 |
+| 改动审查（原生 Changes 标签） | 已实现 `session-diff`/`vcs-info`；DS Bot 原生 `changes-review.js` 需要 `workspace-changes` 协议 | 补齐 `workspace-changes` 汇总/逐文件 diff，并让会话出现 Changes 卡片/标签 | 1 天 |
+| 原生用量页 | 关于页已有汇总；`usage` 端点未接，DS Bot UsagePage 仍移除 | 映射 opencode stats + 本地小时台账，恢复 Usage 设置页 | 1–2 天 |
+| 子会话 / 跟踪 | `session-subagents` `session-trace` `session-mentions` `stop-subagent`；opencode `Session.Info.parentID` 可用 | 列出子会话、读取轨迹、停止子代理 | 1–2 天 |
+| 权限规则 | opencode `/permission/saved`、`/permission/request`；DS Bot 有权限预设 UI | 展示/撤销已保存的总是允许规则，填充原生 permission picker | 1 天 |
+| Sidebar 分区 | `section-save` `section-order` `section-delete` + 本地状态 | 侧栏分组/排序持久化 | 0.5 天 |
+| 头像库 | `avatar`、`avatar-import`、`avatar-delete`（当前按前缀返回 unsupported） | 本地头像存储，恢复创建 Bot 的头像选择 | 0.5 天 |
+| 语音输入 / 语音对话 | 原生麦克风/语音按钮已隐藏；`speech-*` 5 个端点 | 若 opencode speech/transcription provider 可用，映射 `/experimental/generate/speech`/`transcription` 后取消隐藏 | 1–2 天 |
+| Web 搜索设置 | 原生 web-search 页仍移除；opencode `/websearch/provider`、`/websearch` | 恢复联网搜索开关/Provider 选择 | 1 天 |
+| 知识学习回复 | `learning-answer` | 属于记忆/自动学习流程的一部分 | 随记忆系统 |
+
+### B. opencode 有接口、还没有入口或只做了一半
+
+| 能力 | opencode 接口 | 说明 | 估时 |
+| --- | --- | --- | --- |
+| 会话收件箱 / 排队消息项 | `GET/PATCH/DELETE /session/{id}/inbox` | 编辑/删除运行中排队或 steer 的消息 | 0.5 天 |
+| 上下文用量 / 指令条目 | `/experimental/session/{id}/context/usage`、`/instructions/entries` | 详情抽屉显示上下文分解与指令来源 | 0.5 天 |
+| 文件写入 / 查找 | `/experimental/fs/write`、`/fs/find` | 原生 Files 面板目前只读；可加编辑/查找替换 | 1 天 |
+| 技能激活 | `POST /experimental/session/{id}/skill` | 当前 slash 菜单已列出 `session-skills`，可改为真正激活技能 | 0.5 天 |
+| MCP 管理 | `GET/PUT/DELETE /mcp`、connect/disconnect | 目前只有关于页只读计数；可加连接/断开/增删 | 0.5–1 天 |
+| 默认模型 / Provider 认证 | `/model/default`、`/integration`、`/credential`、`/experimental/config` | 设置里选择默认模型，OAuth/外部集成登录 | 1–2 天 |
+| 产物与媒体 | `/experimental/artifacts`、`/blob`、`/experimental/media/{hash}` | 生成结果预览/下载 | 1 天 |
+| 后台任务 / 自动化运行记录 | `/experimental/job`、automation run/lastOutput | 定时任务最近运行结果、取消后台任务 | 0.5–1 天 |
+| 图片/视频/语音生成 | `/experimental/generate/{image,video,speech,transcription}` | 需要定入口与计费；接好后可复用语音 UI | 1–2 天 |
+| VCS 扩展 | `/vcs/diff`、`/vcs/base`、`/vcs/init` | 分支差异查看、初始化仓库 | 0.5 天 |
+| 远程机器 | `/experimental/machine/*` | 跨机器执行/文件 | 3–5 天（产品级） |
+| 插件管理 | `/plugin`、`/plugin/check`、`/plugin/update` | 需要产品决定是否开放插件页 | 1–2 天 |
+
+### C. 团队协作 / DS Bot 专有协议（opencode 无直接对应，按需做）
+
+- `task-note`、`task-cancel`、`bot-task-read`、`bot-task-send`、`bot-task-*`、`bot-steer-queue`、`bot-move-to-background`：DS Bot 的 Bot 间任务/后台工作；可由 opencode job/automation + 我们自己的 room 协调层实现一部分
+- `goal-draft`、`goal-control`、`resume`、`resume-work`、`abandon-work`、`cancel-work`、`resume-room-pause`、`recover-session`：目标/暂停工作流；上游 0.4.9 已删掉 work-pause 卡片，优先级低
+- `exchange`、`exchange-text`、`group-relay-replies`：Bot 间消息/exchange；群聊已用 `room-chat` 直读替代
+- `changes-check`：可用现有 `vcs-info` 派生，0.2 天
+- `view-reply`：DS Bot 旧 request-view 回复；opencode 表单已走 `answer-question`，可映射兜底
+
+### D. 不建议接入（云端/已移除/移动端遗留）
+
+- `chatgpt-*`、`deepseek-services*`、`local-agents`、`browser-*`、`private-release`
+- 经典模式 Agent `add-agent` 及 `agent-*`、`remove-agent`、`stop-agent`
+- 移动端旧接口 `hello`、`image`
+- 交付侧未做：托盘图标、单实例聚焦、更新渠道 stable/beta、增量更新、代码签名、完整 i18n/无障碍
+
 ## 非契约的交付项
 
 - 已完成：托盘以外的主要交付体验（单实例可由启动器加互斥量，尚未做）、更新清单签名/暂存、开机自启、单文件独立 exe 与运行时在线安装
