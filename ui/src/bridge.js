@@ -599,6 +599,277 @@ try {
   else start()
 } catch { /* extras are optional */ }
 
+// Background jobs on the About page: list opencode jobs and cancel running ones.
+try {
+  const ZH = (navigator.language || '').toLowerCase().startsWith('zh')
+  const callBot = async (endpoint, payload = {}) => {
+    const response = await fetch('/api/bot', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ endpoint, payload }),
+    })
+    return response.json()
+  }
+  const statusLabel = (status) => ({
+    running: ZH ? '运行中' : 'Running',
+    completed: ZH ? '已完成' : 'Completed',
+    error: ZH ? '失败' : 'Error',
+    cancelled: ZH ? '已取消' : 'Cancelled',
+  }[status] || status)
+  let card = null
+  function buildCard() {
+    const wrap = document.createElement('div')
+    wrap.setAttribute('data-ocbot-jobs', '')
+    wrap.style.cssText = 'margin:12px 0 8px;padding:12px 14px;border:1px solid rgba(128,128,128,.28);border-radius:10px;font-size:13px'
+    const head = document.createElement('div')
+    head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px'
+    const title = document.createElement('div')
+    title.textContent = ZH ? '后台任务' : 'Background jobs'
+    title.style.cssText = 'color:var(--ds-text-secondary,#8a8a8a)'
+    const refresh = document.createElement('button')
+    refresh.type = 'button'
+    refresh.className = 'bt-soft bt-soft-sm'
+    refresh.textContent = ZH ? '刷新' : 'Refresh'
+    head.append(title, refresh)
+    const list = document.createElement('div')
+    list.style.cssText = 'display:flex;flex-direction:column;gap:6px;max-height:220px;overflow:auto'
+    const note = document.createElement('div')
+    note.style.cssText = 'font-size:12px;opacity:.7;margin-top:6px'
+    note.textContent = ZH ? 'opencode 中的 shell、子代理、图像等后台任务。' : 'Shell, subagent, image and other background jobs in opencode.'
+    const render = (items) => {
+      list.textContent = ''
+      if (!Array.isArray(items) || items.length === 0) {
+        const empty = document.createElement('div')
+        empty.style.cssText = 'font-size:12px;opacity:.65'
+        empty.textContent = ZH ? '没有后台任务。' : 'No background jobs.'
+        list.append(empty)
+        return
+      }
+      for (const job of items.slice(0, 20)) {
+        const row = document.createElement('div')
+        row.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap'
+        const text = document.createElement('span')
+        text.textContent = (job.kind || 'job') + (job.title ? ': ' + job.title : '') + (job.message ? ' — ' + job.message : '')
+        text.style.cssText = 'flex:1;min-width:140px;word-break:break-word'
+        const state = document.createElement('span')
+        state.textContent = statusLabel(job.status)
+        state.style.cssText = 'font-size:12px;opacity:.7'
+        row.append(text, state)
+        if (job.status === 'running') {
+          const cancel = document.createElement('button')
+          cancel.type = 'button'
+          cancel.className = 'bt-soft bt-soft-sm'
+          cancel.textContent = ZH ? '取消' : 'Cancel'
+          cancel.onclick = async () => {
+            cancel.disabled = true
+            try {
+              const answer = await callBot('job-cancel', { id: job.id })
+              if (answer?.ok === true) void reload()
+              else { note.textContent = answer?.error?.message || (ZH ? '取消失败' : 'Cancel failed'); cancel.disabled = false }
+            } catch { note.textContent = ZH ? '取消失败' : 'Cancel failed'; cancel.disabled = false }
+          }
+          row.append(cancel)
+        }
+        list.append(row)
+      }
+    }
+    const reload = async () => {
+      refresh.disabled = true
+      try {
+        const answer = await callBot('job-list')
+        if (answer?.ok === true) render(answer.value?.items || [])
+        else note.textContent = answer?.error?.message || (ZH ? '读取失败' : 'Could not load jobs')
+      } catch {
+        note.textContent = ZH ? '读取失败' : 'Could not load jobs'
+      } finally {
+        refresh.disabled = false
+      }
+    }
+    refresh.onclick = () => void reload()
+    wrap.append(head, list, note)
+    void reload()
+    return wrap
+  }
+  function place() {
+    const page = document.querySelector('.bt-settings-page[data-page="about"]')
+    if (!page) { card?.remove(); card = null; return }
+    if (card && page.contains(card)) return
+    card = buildCard()
+    const anchor = page.querySelector('[data-ocbot-sessions]') || page.querySelector('[data-ocbot-mcp]')
+    if (anchor && anchor.parentNode === page) page.insertBefore(card, anchor)
+    else page.append(card)
+  }
+  const start = () => {
+    if (typeof MutationObserver !== 'function') return
+    new MutationObserver(place).observe(document.body, { childList: true, subtree: true })
+    place()
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true })
+  else start()
+} catch { /* jobs card is optional */ }
+
+// Per-session instruction entries on the About page (main Bot's session).
+try {
+  const ZH = (navigator.language || '').toLowerCase().startsWith('zh')
+  const callBot = async (endpoint, payload = {}) => {
+    const response = await fetch('/api/bot', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ endpoint, payload }),
+    })
+    return response.json()
+  }
+  let card = null
+  function buildCard() {
+    const wrap = document.createElement('div')
+    wrap.setAttribute('data-ocbot-instructions', '')
+    wrap.style.cssText = 'margin:12px 0 8px;padding:12px 14px;border:1px solid rgba(128,128,128,.28);border-radius:10px;font-size:13px'
+    const head = document.createElement('div')
+    head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px'
+    const title = document.createElement('div')
+    title.textContent = ZH ? '指令条目' : 'Instruction entries'
+    title.style.cssText = 'color:var(--ds-text-secondary,#8a8a8a)'
+    const refresh = document.createElement('button')
+    refresh.type = 'button'
+    refresh.className = 'bt-soft bt-soft-sm'
+    refresh.textContent = ZH ? '刷新' : 'Refresh'
+    head.append(title, refresh)
+    const list = document.createElement('div')
+    list.style.cssText = 'display:flex;flex-direction:column;gap:6px;margin-bottom:8px'
+    const note = document.createElement('div')
+    note.style.cssText = 'font-size:12px;opacity:.7;margin-top:6px'
+    note.textContent = ZH ? '附加到 Main Bot 当前会话的系统指令条目。' : 'Instruction entries attached to the Main Bot session.'
+    const inputStyle = 'width:100%;box-sizing:border-box;padding:5px 8px;border:1px solid rgba(128,128,128,.35);border-radius:6px;background:transparent;color:inherit;font:inherit'
+    const form = document.createElement('form')
+    form.style.cssText = 'display:flex;flex-direction:column;gap:6px'
+    const key = document.createElement('input')
+    key.type = 'text'
+    key.placeholder = ZH ? '键名（小写字母、数字、. _ -）' : 'Key (lowercase, digits, . _ -)'
+    key.autocomplete = 'off'
+    key.spellcheck = false
+    key.style.cssText = inputStyle
+    const value = document.createElement('textarea')
+    value.rows = 2
+    value.placeholder = ZH ? '值（JSON 或纯文本）' : 'Value (JSON or plain text)'
+    value.spellcheck = false
+    value.style.cssText = inputStyle + ';resize:vertical;font-family:Consolas,monospace;font-size:12px'
+    const line = document.createElement('div')
+    line.style.cssText = 'display:flex;align-items:center;gap:8px'
+    const save = document.createElement('button')
+    save.type = 'submit'
+    save.className = 'bt-soft bt-soft-sm'
+    save.textContent = ZH ? '保存条目' : 'Save entry'
+    const formNote = document.createElement('span')
+    formNote.style.cssText = 'font-size:12px;opacity:.7'
+    line.append(save, formNote)
+    form.append(key, value, line)
+    let sessionId = ''
+    let sessionName = 'Main Bot'
+    const describe = (v) => {
+      let text
+      try { text = JSON.stringify(v) } catch { text = String(v) }
+      text = String(text ?? '')
+      return text.length > 120 ? text.slice(0, 120) + '…' : text
+    }
+    const render = (entries) => {
+      list.textContent = ''
+      if (!Array.isArray(entries) || entries.length === 0) {
+        const empty = document.createElement('div')
+        empty.style.cssText = 'font-size:12px;opacity:.65'
+        empty.textContent = ZH ? '还没有指令条目。' : 'No instruction entries yet.'
+        list.append(empty)
+        return
+      }
+      for (const entry of entries) {
+        const row = document.createElement('div')
+        row.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap'
+        const text = document.createElement('span')
+        text.textContent = entry.key + ' = ' + describe(entry.value)
+        text.style.cssText = 'flex:1;min-width:140px;word-break:break-word;font-family:Consolas,monospace;font-size:12px'
+        const del = document.createElement('button')
+        del.type = 'button'
+        del.className = 'bt-soft bt-soft-sm'
+        del.textContent = ZH ? '删除' : 'Delete'
+        let armed = false
+        del.onclick = async () => {
+          if (!armed) {
+            armed = true
+            del.textContent = ZH ? '再点一次删除' : 'Click again to delete'
+            setTimeout(() => { armed = false; if (del.isConnected) del.textContent = ZH ? '删除' : 'Delete' }, 3000)
+            return
+          }
+          del.disabled = true
+          try {
+            const answer = await callBot('session-instruction-delete', { sessionId, key: entry.key })
+            if (answer?.ok === true) void reload()
+            else { note.textContent = answer?.error?.message || (ZH ? '删除失败' : 'Delete failed'); del.disabled = false }
+          } catch { note.textContent = ZH ? '删除失败' : 'Delete failed'; del.disabled = false }
+        }
+        row.append(text, del)
+        list.append(row)
+      }
+    }
+    const reload = async () => {
+      refresh.disabled = true
+      try {
+        const state = await callBot('state')
+        const bot = state?.ok === true ? (state.value?.bots ?? []).find(entry => entry.id === state.value?.mainBotId) || state.value?.bots?.[0] : undefined
+        if (!bot?.sessionId) throw new Error(ZH ? '找不到 Main Bot' : 'No Main Bot found')
+        sessionId = bot.sessionId
+        sessionName = bot.name || 'Main Bot'
+        title.textContent = (ZH ? '指令条目 · ' : 'Instruction entries · ') + sessionName
+        const answer = await callBot('session-instructions', { sessionId })
+        if (answer?.ok === true) render(answer.value?.entries || [])
+        else note.textContent = answer?.error?.message || (ZH ? '读取失败' : 'Could not load instruction entries')
+      } catch (failure) {
+        note.textContent = failure?.message || (ZH ? '读取失败' : 'Could not load instruction entries')
+      } finally {
+        refresh.disabled = false
+      }
+    }
+    form.onsubmit = async (event) => {
+      event.preventDefault()
+      const k = key.value.trim()
+      if (k === '') { formNote.textContent = ZH ? '请输入键名' : 'Enter a key'; return }
+      let parsed = value.value
+      try { parsed = JSON.parse(value.value) } catch { /* keep plain text */ }
+      formNote.textContent = ZH ? '保存中…' : 'Saving…'
+      try {
+        const answer = await callBot('session-instruction-set', { sessionId, key: k, value: parsed })
+        if (answer?.ok !== true) throw new Error(answer?.error?.message || (ZH ? '保存失败' : 'Save failed'))
+        key.value = ''
+        value.value = ''
+        formNote.textContent = ''
+        void reload()
+      } catch (failure) {
+        formNote.textContent = failure?.message || (ZH ? '保存失败' : 'Save failed')
+      }
+    }
+    refresh.onclick = () => void reload()
+    wrap.append(head, list, form, note)
+    void reload()
+    return wrap
+  }
+  function place() {
+    const page = document.querySelector('.bt-settings-page[data-page="about"]')
+    if (!page) { card?.remove(); card = null; return }
+    if (card && page.contains(card)) return
+    card = buildCard()
+    const anchor = page.querySelector('[data-ocbot-sessions]') || page.querySelector('[data-ocbot-mcp]')
+    if (anchor && anchor.parentNode === page) page.insertBefore(card, anchor)
+    else page.append(card)
+  }
+  const start = () => {
+    if (typeof MutationObserver !== 'function') return
+    new MutationObserver(place).observe(document.body, { childList: true, subtree: true })
+    place()
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true })
+  else start()
+} catch { /* instruction entries card is optional */ }
+
 // Saved always-allow permission rules on the About page, with a revoke action.
 try {
   const ZH = (navigator.language || '').toLowerCase().startsWith('zh')

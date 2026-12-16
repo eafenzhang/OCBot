@@ -44,7 +44,7 @@ export const MVP_ENDPOINTS = new Set([
   'usage', 'side-new', 'side-ask', 'side-cancel', 'side-close', 'btw-delete', 'changes-check', 'workspace-changes',
   'section-save', 'section-order', 'section-delete',
   'avatar-library', 'avatar-import', 'avatar-delete', 'avatar',
-  'permission-list', 'permission-delete',
+  'permission-list', 'permission-delete', 'job-list', 'job-cancel', 'session-compact',
   'mcp-list', 'mcp-save', 'mcp-delete', 'mcp-connect', 'mcp-disconnect',
   'session-export', 'session-import', 'vcs-info', 'worktree-list', 'worktree-create', 'worktree-remove', 'worktree-switch',
   'automation-list', 'automation-create', 'automation-update', 'automation-delete', 'automation-action',
@@ -1478,6 +1478,35 @@ export function createHandlers(ctx) {
     ['section-delete', async (body) => {
       sections.remove(String(body?.id ?? ''))
       return Array.isArray(team.state.sections) ? team.state.sections : []
+    }],
+
+    // Background jobs (shell/subagent/image/video/codemode) listed and cancelled from About.
+    ['job-list', async (body) => {
+      const query = typeof body?.sessionId === 'string' && body.sessionId !== ''
+        ? '?sessionID=' + encodeURIComponent(body.sessionId)
+        : ''
+      const raw = await opencode.jobs(query).catch(() => undefined)
+      const list = Array.isArray(raw) ? raw : (raw?.data ?? [])
+      const items = (Array.isArray(list) ? list : []).map((job) => ({
+        id: String(job?.id ?? ''),
+        kind: String(job?.kind ?? ''),
+        status: String(job?.status ?? ''),
+        title: String(job?.title ?? job?.command ?? job?.description ?? job?.name ?? job?.kind ?? ''),
+        sessionId: String(job?.sessionID ?? ''),
+        startedAt: Number(job?.time?.started) || 0,
+        ...(Number.isFinite(Number(job?.time?.completed)) ? { completedAt: Number(job.time.completed) } : {}),
+        ...(typeof job?.progress?.message === 'string' && job.progress.message !== '' ? { message: job.progress.message } : {}),
+        ...(typeof job?.command === 'string' && job.command !== '' ? { command: job.command } : {}),
+        ...(typeof job?.agent === 'string' && job.agent !== '' ? { agent: job.agent } : {}),
+      })).filter((job) => job.id !== '')
+      items.sort((a, b) => Number(b.status === 'running') - Number(a.status === 'running') || b.startedAt - a.startedAt)
+      return { items: items.slice(0, 50) }
+    }],
+    ['job-cancel', async (body) => {
+      const id = String(body?.id ?? '').trim()
+      if (id === '') return fail('Missing job id', 'bot/invalid')
+      await opencode.cancelJob(id)
+      return true
     }],
 
     // Saved "always allow" permission rules from opencode, shown on the About page.

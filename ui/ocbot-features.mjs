@@ -92,6 +92,8 @@ export function ocbotFeatures({ featuresPath }) {
         out = enhanceGroupTodos(code, file, missing)
       } else if (file.endsWith('/ds-bot/src/client/schedules.js')) {
         out = enhanceSchedules(code, file, missing)
+      } else if (file.endsWith('/app/ui/src/composer-area.js')) {
+        out = enhanceComposerArea(code, file, missing)
       }
 
       // No DSH engine: none of its settings sections has data behind it.
@@ -189,6 +191,9 @@ function enhanceTeamActions(code, file, missing) {
   const anchor = "roomTodoClear: roomId => after(call('room-todo', { roomId, action: 'clear' })),"
   if (!out.includes(anchor)) missing('roomTodoClear action', file)
   out = out.replace(anchor, anchor + "\n    roomTodoAdd: (roomId, text) => after(call('room-todo', { roomId, text })),")
+  const compactAnchor = "runStats: botId => call('run-stats', { botId }),"
+  if (!out.includes(compactAnchor)) missing('runStats action', file)
+  out = out.replace(compactAnchor, compactAnchor + "\n    sessionCompact: sessionId => call('session-compact', { sessionId }),")
   return out
 }
 
@@ -225,6 +230,13 @@ function enhanceSchedules(code, file, missing) {
   replace("'aria-label': t('Run check now'), title: t('Run check now'), onClick: runNow,", "'aria-label': isScript ? t('Run check now') : 'Run now', title: isScript ? t('Run check now') : 'Run now', onClick: runNow,", 'schedule run labels')
   replace("        : (task.prompt && task.prompt !== task.title ? h('span', { className: 'bt-task-prompt', 'data-open': expanded || undefined }, task.prompt) : null)),", "        : h(Fragment, null, task.prompt && task.prompt !== task.title ? h('span', { className: 'bt-task-prompt', 'data-open': expanded || undefined }, task.prompt) : null, task.lastSummary ? h('span', { className: 'bt-set-hint' }, (task.lastRunAt ? new Date(task.lastRunAt).toLocaleString(dateLocale()) + ' · ' : '') + task.lastSummary) : null)),", 'schedule last summary')
   return out
+}
+
+// Lets the normal-chat context meter compact the session from its popover.
+function enhanceComposerArea(code, file, missing) {
+  const anchor = "    !isAgentChat && isBotDm ? h(ContextMeter, {\n      pressure: classicControls?.contextPressure,\n      breakdown: classicControls?.contextBreakdown,\n      subtle: true,\n    }) : null,"
+  if (!code.includes(anchor)) missing('context meter anchor', file)
+  return code.replace(anchor, "    !isAgentChat && isBotDm ? h(ContextMeter, {\n      pressure: classicControls?.contextPressure,\n      breakdown: classicControls?.contextBreakdown,\n      subtle: true,\n      onCompact: typeof actions?.sessionCompact === 'function' ? () => actions.sessionCompact(sessionId) : undefined,\n    }) : null,")
 }
 
 // Inserts the removed-page set before `anchor` and appends a filter to the array literal

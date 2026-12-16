@@ -86,6 +86,12 @@
 - 修复 `sessionSkills` 重复动作导致的会话视图启动崩溃（无法加载这段对话）
 - 启动器增加命名互斥量，避免双击并发启动两个实例/引擎
 
+## 第五批接入（2026-12-16）
+
+- 关于页「后台任务」卡片（job-list/job-cancel，取消运行中任务）
+- 关于页「指令条目」卡片（Main Bot 会话 instructions/entries 增删改）
+- 正常聊天 ContextMeter 弹层增加压缩会话按钮（sessionCompact -> session-compact）
+
 ## 已知问题
 
 | 问题 | 影响 | 位置 |

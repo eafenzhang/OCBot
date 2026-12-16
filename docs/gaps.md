@@ -195,3 +195,10 @@
 - 现象：界面显示「无法加载这段对话」/ 重试无效；浏览器控制台报 `assembleTeamActions: extra action "sessionSkills" collides with a shared action`。
 - 原因：构建期给 `team-core/actions.js` 注入的 `sessionSkills` 与 `classic.extraActions` 已有同名动作冲突，`assembleTeamActions` 在启动时抛错，整个会话视图进入错误边界。
 - 修复：移除重复的 `sessionSkills` 注入（技能列表复用已有 classic extraActions，仅保留发送时引擎的技能激活），UI 重新构建；启动器补命名互斥量 `Local\OCBotLauncher`，避免同时双击启动两个独立 exe 时重复解压/启动引擎。
+
+## 2026-12-16 第五批：后台任务、指令条目与压缩按钮
+
+- **后台任务管理**：新增引擎 `job-list` / `job-cancel`（映射 opencode `/experimental/job` 列表与取消），关于页新增「后台任务」卡片，列出任务状态/进度并取消运行中任务。
+- **指令条目管理**：关于页新增「指令条目」卡片，读取 Main Bot 当前会话的 `instructions/entries`，支持新增/更新（JSON 或纯文本自动解析）与二次确认删除。
+- **ContextMeter 压缩按钮**：正常聊天动作新增 `sessionCompact`（`session-compact`），构建期给正常聊天 ContextMeter 传入 `onCompact`，弹层中可直接压缩会话。
+- 校验：浏览器启动无控制台错误；新接口 `job-list`、`job-cancel` 参数校验、`session-instructions` 均通过；构建与 smoke 通过。
