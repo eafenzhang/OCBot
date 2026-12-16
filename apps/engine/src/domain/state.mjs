@@ -51,22 +51,24 @@ export function botView(bot, model, efforts = []) {
     status: 'idle',
     createdAt: bot.createdAt,
     ...(model === undefined ? {} : { model }),
-    avatar: null,
+    avatar: bot.avatar ?? null,
     workDir: bot.workDir ?? '',
     extraDirs: Array.isArray(bot.extraDirs) ? bot.extraDirs : [],
     instructions: bot.instructions ?? '',
     ...(bot.agentPreset === undefined ? {} : { agentPreset: bot.agentPreset }),
     ...(bot.codeMode === undefined ? {} : { codeMode: bot.codeMode }),
     ...(bot.pinned === true ? { pinned: true } : {}),
+    ...(typeof bot.pinOrder === 'number' ? { pinOrder: bot.pinOrder } : {}),
     ...(bot.hidden === true ? { hidden: true } : {}),
     ...(bot.private === true ? { private: true } : {}),
     ...(bot.background === undefined ? {} : { background: bot.background }),
+    ...(bot.sectionId === undefined ? {} : { sectionId: bot.sectionId }),
     effort: bot.effort ?? null,
     efforts,
   }
 }
 
-export function buildState(team, { model, models = [], approvals = [], questions = {} } = {}) {
+export function buildState(team, { model, models = [], approvals = [], questions = {}, sideChats = {} } = {}) {
   const ref = modelRefOf(model)
   const main = team.main()
   const bots = team.state.bots.map((bot) => {
@@ -96,8 +98,8 @@ export function buildState(team, { model, models = [], approvals = [], questions
     mainBotId: main?.id ?? null,
     mainBotIds: main ? [main.id] : [],
     bots,
-    // No memory store on this host; the client hides its memory rows when this is false.
-    memory: false,
+    // Local memory store (domain/memory.mjs).
+    memory: true,
     rooms: team.state.rooms.map((room) => ({
       id: room.id,
       name: room.name,
@@ -111,11 +113,18 @@ export function buildState(team, { model, models = [], approvals = [], questions
       parts: room.members.map((botId) => team.bot(botId)?.sessionId).filter(Boolean),
       todos: Array.isArray(room.todos) ? room.todos : [],
       ...(room.background === undefined ? {} : { background: room.background }),
+      avatar: room.avatar ?? null,
+      ...(room.pinned === true ? { pinned: true } : {}),
+      ...(room.hidden === true ? { hidden: true } : {}),
+      ...(typeof room.pinOrder === 'number' ? { pinOrder: room.pinOrder } : {}),
+      ...(room.sectionId === undefined ? {} : { sectionId: room.sectionId }),
     })),
     agents: [],
-    sections: [],
+    sections: Array.isArray(team.state.sections) ? team.state.sections : [],
     // The sidebar indexes these directly; an absent map is a crash, not a default.
     exchangeTurns: {},
+    sideChats,
+    btwCards: {},
     botTails: {},
     models: list,
     questions,

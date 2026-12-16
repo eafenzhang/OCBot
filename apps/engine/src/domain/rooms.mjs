@@ -209,6 +209,8 @@ export function createRooms({ team, opencode, log, dataDir, feed }) {
         notice: '',
         createdAt: Date.now(),
         todos: [],
+        ...(avatar !== null && typeof avatar === 'object' && !Array.isArray(avatar) ? { avatar } : {}),
+        ...(typeof sectionId === 'string' && sectionId !== '' && Array.isArray(team.state.sections) && team.state.sections.some((section) => section.id === sectionId) ? { sectionId } : {}),
       }
       team.state.rooms.push(room)
       team.save()
@@ -230,6 +232,10 @@ export function createRooms({ team, opencode, log, dataDir, feed }) {
         }
       }
       if (typeof patch.admin === 'string' && room.members.includes(patch.admin)) room.admin = patch.admin
+      if (patch.avatar === null) delete room.avatar
+      else if (patch.avatar !== null && typeof patch.avatar === 'object' && !Array.isArray(patch.avatar)) room.avatar = patch.avatar
+      if (patch.sectionId === null || patch.sectionId === '') delete room.sectionId
+      else if (typeof patch.sectionId === 'string' && Array.isArray(team.state.sections) && team.state.sections.some((section) => section.id === patch.sectionId)) room.sectionId = patch.sectionId
       team.save()
       return room
     },

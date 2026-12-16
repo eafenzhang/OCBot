@@ -23,10 +23,14 @@ import { createForms } from '../domain/forms.mjs'
 import { createTeam } from '../domain/team.mjs'
 import { createBackgrounds } from '../domain/backgrounds.mjs'
 import { createSchedules } from '../domain/schedules.mjs'
+import { createMemory } from '../domain/memory.mjs'
+import { createSide } from '../domain/side.mjs'
+import { createSections } from '../domain/sections.mjs'
+import { createAvatars } from '../domain/avatars.mjs'
 import { readRuntimeStatus } from '../domain/runtime.mjs'
 import { fail, sendJson, sendText } from './envelope.mjs'
 
-const BODY_LIMIT = 1 * 1024 * 1024
+const BODY_LIMIT = 8 * 1024 * 1024
 const COOKIE = 'ocbot'
 
 export function startServer(config, { log }) {
@@ -45,8 +49,12 @@ export function startServer(config, { log }) {
   const workspace = createWorkspace({ team, log })
   const backgrounds = createBackgrounds({ dataDir: config.dataDir, log })
   const schedules = createSchedules({ team, opencode, log })
+  const memory = createMemory({ dataDir: config.dataDir, team, log })
+  const side = createSide({ dataDir: config.dataDir, team, opencode, log, feed })
+  const sections = createSections({ team })
+  const avatars = createAvatars({ dataDir: config.dataDir, team, log })
   const terminals = createTerminals({ log, workspace, feed })
-  const usage = createUsage({ dataDir: config.dataDir, opencode, log })
+  const usage = createUsage({ dataDir: config.dataDir, opencode, log, team })
   const autostart = createAutostart({ log })
   const rooms = createRooms({ team, opencode, log, dataDir: config.dataDir, feed })
   const update = createUpdate({ dataDir: config.dataDir, log, version: process.env.OCBOT_VERSION })
@@ -84,8 +92,8 @@ export function startServer(config, { log }) {
     log('warn', 'model catalog stayed empty')
   }
 
-  const handlers = createHandlers({ config, team, opencode, catalog, approvals, forms, history, staged, workspace, backgrounds, schedules, rooms, update, terminals, usage, autostart, log, feed })
-  const ctx = { config, log, feed, opencode, hub, catalog, team, approvals, forms, history, staged, workspace, backgrounds, schedules, rooms, update, terminals, usage, autostart, handlers }
+  const handlers = createHandlers({ config, team, opencode, catalog, approvals, forms, history, staged, workspace, backgrounds, schedules, memory, side, sections, avatars, rooms, update, terminals, usage, autostart, log, feed })
+  const ctx = { config, log, feed, opencode, hub, catalog, team, approvals, forms, history, staged, workspace, backgrounds, schedules, memory, side, sections, avatars, rooms, update, terminals, usage, autostart, handlers }
 
   // Liveness for the idle exit: requests keep the engine alive, and open SSE streams
   // (a visible window) keep it alive even when it is otherwise quiet.

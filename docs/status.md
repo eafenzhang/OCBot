@@ -1,4 +1,4 @@
-# 现状（2026-12-15）
+# 现状（2026-12-16）
 
 > 给接手的人：这份文件是“现在能做什么、还差什么”的唯一入口。
 > 设计与取舍见 [rework-plan.md](rework-plan.md)、[group-chat.md](group-chat.md)、[updates.md](updates.md)。
@@ -49,12 +49,24 @@
 - 窗口自建入口全部移除；使用 DS Bot 原生位置
 - 品牌统一为 OC Bot；关于页注入更新/用量/开机自启/会话备份/额度技能 MCP 行
 
+## 本轮接入（2026-12-16）
+
+- 契约最新：已对接 **86**、已删除 60、未对接 **55**（总 201）
+- 记忆系统：11 个 `memory-*` 端点 + 原生 Memory 面板/历史/撤销/固定/移动，`state.memory=true`
+- 旁支对话：`side-new/ask/cancel/close` + `btw-delete`，`/side` 与侧栏旁支面板可用，`state.sideChats` 实时刷新
+- 原生 Usage 页恢复（`usage` 端点 + 60 秒采样小时台账，按浏览器时区返回行）
+- Sidebar 分区持久化（`section-save/order/delete`、`sectionId`、`pin-order`）
+- 头像库（`avatar-library/import/delete`、`avatar`），创建/设置 Bot 与群聊头像可用；请求体上限 8 MB
+- `changes-check` / `workspace-changes` 后端已备（逐轮 Changes 卡片事件待补）
+- 构建期裁剪减少：Usage 页恢复、create-bot 上传/头像库按钮恢复、settings-overview 用量卡片恢复
+
 ## 已知问题
 
 | 问题 | 影响 | 位置 |
 | --- | --- | --- |
 
-| 小时用量只能从现在记 | opencode 没有历史小时数据，台账从本次启动开始 | `usage.mjs` |
+| 小时用量只能从现在记 | opencode 没有历史小时数据，台账从本次启动起按 60 秒采样累计（打开 Usage 页会立即采样） | `usage.mjs` |
+| 原生会话内 Changes 卡片没有 UI 事件 | `workspace-changes` 端点可用，但 opencode 不提供逐轮 diff 事件，会话里不会自动出现 Changes 卡片 | `project.mjs` / `bot.mjs` |
 | 子会话视图未做 | 子 agent 过程只在工具卡里可见 | classic UI 依赖 |
 | 更新只支持整包 | 无增量、无签名以外的校验 | `updates.md` |
 

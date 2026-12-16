@@ -2,18 +2,42 @@
 //
 // opencode exposes cumulative numbers only, so nothing can be recovered for the past.
 // The sampler records what changed since the previous read into <data>/usage.jsonl,
-// one row per hour. A restart snapshots the totals without writing, so a restart does
-// not count the whole history as one hour.
+// one row per local hour. A restart snapshots the totals without writing, so a restart
+// does not count the whole history as one hour.
 
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-const SAMPLE_MS = 5 * 60_000
+const SAMPLE_MS = 60_000
 const KEEP_DAYS = 120
 
 const hourOf = (date) => {
   const pad = (n) => String(n).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}`
+}
+
+const hourKeyIn = (timeZone) => {
+  let format
+  try {
+    format = new Intl.DateTimeFormat('en-CA', {
+      timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23',
+    })
+  } catch {
+    format = new Intl.DateTimeFormat('en-CA', {
+      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23',
+    })
+  }
+  const cache = new Map()
+  return (ms) => {
+    const slot = Math.floor(ms / 1000) * 1000
+    let key = cache.get(slot)
+    if (key === undefined) {
+      const part = Object.fromEntries(format.formatToParts(new Date(slot)).map(({ type, value }) => [type, value]))
+      key = `${part.year}-${part.month}-${part.day} ${part.hour}`
+      cache.set(slot, key)
+    }
+    return key
+  }
 }
 
 const totalsOf = (data) => {
@@ -48,7 +72,7 @@ const deltaOf = (next, prev) => {
   }
 }
 
-export function createUsage({ dataDir, opencode, log }) {
+export function createUsage({ dataDir, opencode, team, log }) {
   const ledgerPath = join(dataDir, 'usage.jsonl')
   let previous = null
   let timer = null
@@ -127,6 +151,41 @@ export function createUsage({ dataDir, opencode, log }) {
       return list
         .filter((row) => Date.parse(row.at) >= since)
         .map((row) => ({ hour: row.hour, at: row.at, tokens: row.tokens, cost: row.cost, steps: row.steps, prompts: row.prompts }))
+    },
+
+    // DS Bot's Usage page view: hourly rows indexed by owner, model and kind. The ledger
+    // is global, so every row belongs to the Main Bot and the default model bucket.
+    async view({ timeZone } = {}) {
+      await sample()
+      const keyOf = hourKeyIn(typeof timeZone === 'string' && timeZone !== '' ? timeZone : undefined)
+      const main = team?.main?.()
+      const owners = main === undefined
+        ? [{ key: 'other', kind: 'other' }]
+        : [{ key: main.id, kind: 'bot', id: main.id, name: main.name }]
+      const models = [{ key: 'opencode/default', provider: 'opencode', model: 'default', name: 'OpenCode' }]
+      const kinds = ['chat']
+      const buckets = new Map()
+      for (const row of await load()) {
+        const at = Date.parse(row.at)
+        if (!Number.isFinite(at)) continue
+        const hour = keyOf(at)
+        const tokens = row.tokens ?? {}
+        const bucket = buckets.get(hour) ?? [hour, 0, 0, 0, 0, 0, 0, 0, 0]
+        bucket[4] += tokens.input ?? 0
+        bucket[5] += tokens.cacheRead ?? 0
+        bucket[6] += tokens.cacheWrite ?? 0
+        bucket[7] += (tokens.output ?? 0) + (tokens.reasoning ?? 0)
+        bucket[8] += row.prompts ?? row.steps ?? 1
+        buckets.set(hour, bucket)
+      }
+      return {
+        owners,
+        models,
+        kinds,
+        rows: [...buckets.values()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)),
+        now: keyOf(Date.now()),
+        scanning: false,
+      }
     },
   }
 }

@@ -14,6 +14,27 @@
 | 未对接（返回 `bot/not-implemented`） | 77 |
 | 引擎自定义扩展端点 | 35+ |
 
+## 2026-12-16 本轮接入（执行上一轮计划）
+
+契约最新计数：已对接 **86**、已删除 60、未对接 **55**（详见文末自动计数）。
+
+### 已接入的原生功能
+
+- **记忆系统（memory-* 11 个 + learning 面板入口）**：新增本地存储 `memory.json`，完整实现 `memory-view/add/edit/forget/pin/move/layer/history/restore/tidy-undo/ask`；`state.memory=true` 打开 DS Bot 原生 Memory 面板、Bot/群聊详情抽屉 Memory 行，支持摘要、条目编辑/删除/固定/移动、历史分页与撤销。备注：memory 工具不会自动写入，记忆通过面板的 Ask/Save 或后续接入工具注入扩展。
+- **旁支对话 / By-the-way**：`side-new/ask/cancel/close` + `btw-delete`；每条提问用临时 opencode session 读取主会话快照回答（不带工具、不写主会话），完成后删除临时会话；`/side` 与 Bot 侧栏旁支面板可用；聊天持久化到 `side.json` 并通过 `state.sideChats` 实时刷新；引擎重启时未完成条目会自动标失败。
+- **原生 Usage 页**：`usage` 端点按浏览器时区返回 `owners/models/kinds/rows/now/scanning`；恢复 DS Bot `UsagePage`（从 features 裁剪列表移除，并去掉 bridge 的用量菜单隐藏和 settings-overview 用量 Tile 裁剪）；台账采样间隔缩短到 60 秒，打开用量页时立即采样一次。
+- **Sidebar 分区**：`section-save/order/delete` 持久化到 `team.json`；Bot/群聊状态带 `sectionId`；支持新建、重命名、折叠、移动、排序、解组；`set-flags` 支持群聊与 `sectionId`，并补了 `pin-order` 拖拽排序处理。
+- **头像库**：`avatar-library/import/delete` + `avatar`；本地 `avatars/` 按内容哈希存储、校验图片魔数、限制 500 张/2 MB；创建 Bot 的「Upload photo / Library」按钮恢复，Bot/群聊设置的头像选择与清除可用，`state.bots/rooms.avatar` 内联返回；请求体上限调到 8 MB 以容纳批量导入。
+- **改动审查后端**：`changes-check` 与 `workspace-changes` 已实现，基于 opencode `session/diff` 返回汇总和解析后的 hunk 行，按文件 index 返回 unified diff 文本。**限制**：opencode 不提供逐轮 `workspace/changes` 事件，原生会话内 Changes 卡片事件尚未合成，目前没有 UI 入口会主动打开该审查标签。
+- 其他：`btw-delete`、`avatar` 计入契约；create/update bot/room 支持保存头像与分区字段。
+
+### 仍未对接的 55 个（分组）
+
+- **云端 / 宿主专属 / 不计划接**：`chatgpt-*`（5）、`deepseek-services*`（3）、`local-agents`、`browser-*`（6）、`private-release`、`speech-*`（5）、`hello`、`image`、`learning-answer`、`view-reply`
+- **团队协作 / DS Bot 调度协议（opencode 无直接对应）**：`task-note`、`task-cancel`、`bot-task-read`、`bot-task-send`、`bot-steer-queue`、`bot-move-to-background`、`bot-stop-task`、`goal-draft`、`goal-control`、`abandon-work`、`resume-work`、`cancel-work`、`resume`、`resume-room-pause`、`recover-session`、`exchange`、`exchange-text`、`group-relay-replies`
+- **经典 Agent 模式（入口已隐藏）**：`add-agent`、`agent-adopt/archive/chat/rename/session`、`remove-agent`、`stop-agent`、`stop-subagent`、`session-subagents`、`session-trace`、`session-mentions`
+- **opencode 有接口但还没有 UI 入口**：会话收件箱、上下文用量/指令条目、文件写入/查找、技能激活、MCP 写操作、默认模型/Provider 认证、产物与媒体、后台任务记录、图片/视频/语音生成、VCS 扩展（diff/base/init）、远程机器、插件管理
+
 ## 本轮已补齐（2026-12-15）
 
 ### 原生界面与能力
@@ -47,7 +68,7 @@
 - 定时任务：`automation-list`/`automation-create`/`automation-update`/`automation-delete`/`automation-action`（对应 opencode `/experimental/automation`，顶栏工具栏「定时任务」抽屉）
 - 终端/文件接入 DS Bot 原生右侧工作区；定时任务恢复 DS Bot 原生页面与入口；自建头部/右下角入口全部移除
 
-## 仍未对接（81）
+## 2026-12-15 时仍未对接（81，历史）
 
 - **DS Bot 云端/宿主专属（不计划接入）**：`chatgpt-*`、`deepseek-services*`、`local-agents`、`browser-*`、`speech-*`（听写/语音按钮已隐藏）、`memory-*`、`learning-answer`、`private-release`、`avatar`、`image`、`hello`
 - **团队调度/旧 UI 协议**：`abandon-work`/`cancel-work`/`resume-work`/`resume`/`recover-session`、`bot-task-*`、`bot-steer-queue`、`bot-move-to-background`、`task-*`、`goal-*`、`exchange*`、`group-relay-replies`、`resume-room-pause`、`side-*`、`btw-delete`、`view-reply`、`changes-check`、`usage`
@@ -55,7 +76,7 @@
 - ~~上游旧定时任务页协议 `schedule-*`~~：已映射 opencode automations，原生 设置→团队→定时任务 / Bot 设置卡片 / `+` 菜单可用
 - **其他**：`section-*`（侧栏分组，当前无 UI）等
 
-## 2026-12-16 再核查：还能接入的功能
+## 2026-12-16 再核查：还能接入的功能（本轮已完成项见顶部）
 
 原生 Files/Terminal/Scheduled tasks 已接入后，契约剩 77 个未对接端点，opencode 侧和交付侧还有以下可做项。
 
@@ -143,6 +164,6 @@
 | 项 | 数量 |
 | --- | --- |
 | DS Bot 契约端点 | 201 |
-| 已对接 | 61 |
-| 已删除（返回 `bot/unsupported`） | 63 |
-| 未对接（返回 `bot/not-implemented`） | 77 |
+| 已对接 | 86 |
+| 已删除（返回 `bot/unsupported`） | 60 |
+| 未对接（返回 `bot/not-implemented`） | 55 |

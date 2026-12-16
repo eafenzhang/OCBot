@@ -82,11 +82,11 @@ try {
 } catch { /* title is cosmetic */ }
 // Upstream menus still offer a few surfaces this host does not serve. Hide those
 // entries instead of letting the click fail with "not implemented": Classic Agent
-// mode, the removed Usage/Plugins pages, the login item, and composer Scheduled task.
+// mode, the removed Plugins page, and the login item.
 try {
   const deadItem = (text) => {
     const clean = String(text ?? '').replace(/\s+/g, ' ').trim()
-    return /^(经典 Agent 模式|Classic Agent mode|用量|Usage|登录 OC Bot|Sign in( to OC Bot)?|插件|Plugins)$/i.test(clean)
+    return /^(经典 Agent 模式|Classic Agent mode|登录 OC Bot|Sign in( to OC Bot)?|插件|Plugins)$/i.test(clean)
   }
   const hideOne = (el) => {
     if (!(el instanceof Element)) return
@@ -102,7 +102,7 @@ try {
     for (const el of root.querySelectorAll('[role="menuitem"], button')) hideOne(el)
   }
   // Cards in the Bot settings dialog whose host surface this build removed.
-  const deadCardTitle = /^(Code mode|Privacy|Connectors|Computer use|Capabilities|Memory|Mode|模式|代码模式|隐私|连接器|操控|电脑操控|记忆|能力)$/i
+  const deadCardTitle = /^(Code mode|Privacy|Connectors|Computer use|Capabilities|Mode|模式|代码模式|隐私|连接器|操控|电脑操控|能力)$/i
   const hideDeadCards = (root = document) => {
     for (const card of root.querySelectorAll('.bt-bs > *, .bt-set-card, .bt-set-section, .bt-settings-page section')) {
       const title = card.querySelector(':scope > .bt-set-title, :scope > h1, :scope > h2, :scope > h3, :scope > .bt-card-title')

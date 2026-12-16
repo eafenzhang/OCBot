@@ -16,6 +16,7 @@ const empty = () => ({
   rooms: [],
   prefs: {},
   workspace: null,
+  sections: [],
 })
 
 const plain = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -103,7 +104,7 @@ export function createTeam({ dataDir, opencode, log }) {
     return state
   }
 
-  async function createBot({ name, role, color } = {}) {
+  async function createBot({ name, role, color, avatar, sectionId, instructions, workDir, agentPreset, model, effort } = {}) {
     const directory = main()?.workspace || workspace()
     const session = await opencode.createSession({ location: { directory } })
     const id = `bot_${randomBytes(4).toString('hex')}`
@@ -113,8 +114,14 @@ export function createTeam({ dataDir, opencode, log }) {
       role: String(role || 'Member'),
       color: String(color || COLORS[state.bots.length % COLORS.length]),
       sessionId: session.id,
-      workspace: directory,
+      workspace: typeof workDir === 'string' && workDir.trim() !== '' ? workDir.trim() : directory,
       createdAt: Date.now(),
+      ...(typeof instructions === 'string' && instructions !== '' ? { instructions } : {}),
+      ...(typeof agentPreset === 'string' && agentPreset !== '' ? { agentPreset } : {}),
+      ...(typeof model === 'string' && model !== '' ? { model } : {}),
+      ...(typeof effort === 'string' && effort !== '' ? { effort } : {}),
+      ...(avatar !== null && typeof avatar === 'object' && !Array.isArray(avatar) ? { avatar } : {}),
+      ...(typeof sectionId === 'string' && sectionId !== '' && Array.isArray(state.sections) && state.sections.some((section) => section.id === sectionId) ? { sectionId } : {}),
     }
     state.bots.push(entry)
     if (state.mainBotId === null) state.mainBotId = id
@@ -161,6 +168,13 @@ export function createTeam({ dataDir, opencode, log }) {
         if (patch[key]) entry[key] = true
         else delete entry[key]
       }
+    }
+    if (patch.avatar === null) delete entry.avatar
+    else if (patch.avatar !== null && typeof patch.avatar === 'object' && !Array.isArray(patch.avatar)) entry.avatar = patch.avatar
+    if (patch.sectionId === null || patch.sectionId === '') delete entry.sectionId
+    else if (typeof patch.sectionId === 'string') {
+      if (Array.isArray(state.sections) && state.sections.some((section) => section.id === patch.sectionId)) entry.sectionId = patch.sectionId
+      else if (patch.sectionId !== undefined) throw Object.assign(new Error('Unknown section'), { code: 'bot/invalid' })
     }
     if (Array.isArray(patch.extraDirs)) entry.extraDirs = patch.extraDirs.map(String).filter(Boolean)
     else if (patch.extraDirs === null) delete entry.extraDirs

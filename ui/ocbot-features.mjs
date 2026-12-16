@@ -64,8 +64,6 @@ export function ocbotFeatures({ featuresPath }) {
         // hide those controls instead of letting them answer "not implemented".
         out = dropLines(code, [
           'h(RunModeSwitch,',
-          "onClick: () => fileRef.current?.click()",
-          "'aria-expanded': library",
         ], file, missing)
         out = out.replace("!local ? h('div', { className: 'bt-field' },", "false ? h('div', { className: 'bt-field' },")
       } else if (file.endsWith('/ds-bot/src/client/new-chat.js')) {
@@ -83,7 +81,6 @@ export function ocbotFeatures({ featuresPath }) {
           'h(Tile, { icon: icons.connectors,',
           'h(Tile, { icon: icons.capabilities,',
           "h('span', null, t('Group chats · {count}'",
-          'h(Tile, {\n      icon: icons.usage, title: t(\'Last 7 days\')',
         ], file, missing)
       }
 

@@ -17,7 +17,7 @@ import { botView, buildState, effortList, modelRefOf } from '../domain/state.mjs
 // stray calls answering honestly instead of "not implemented yet".
 const REMOVED_PREFIXES = [
   'secret-', 'connector-', 'mail-', 'phone-', 'im-', 'api-', 'capability-',
-  'telemetry-', 'diagnostics-', 'local-agent-', 'avatar-',
+  'telemetry-', 'diagnostics-', 'local-agent-',
 ]
 const REMOVED_ENDPOINTS = new Set([
   'bot-capability', 'update-install', 'dsh-update-install', 'release-notes-claim', 'repo-stars',
@@ -40,12 +40,40 @@ export const MVP_ENDPOINTS = new Set([
   'set-prefs', 'folders', 'team-workspace', 'folder-pick', 'folder-mkdir', 'background-add', 'background-picture',
   'set-chat-background', 'run-stats', 'markdown-image', 'file-download', 'thinking', 'duplicate-bot', 'set-main',
   'presets', 'session-fork', 'provider-test', 'dismiss-view', 'set-flags', 'provider-add', 'provider-models', 'schedules', 'schedule-create', 'schedule-delete', 'schedule-pause', 'schedule-enable', 'schedule-run',
+  'memory-view', 'memory-add', 'memory-edit', 'memory-forget', 'memory-pin', 'memory-move', 'memory-layer', 'memory-history', 'memory-restore', 'memory-tidy-undo', 'memory-ask',
+  'usage', 'side-new', 'side-ask', 'side-cancel', 'side-close', 'btw-delete', 'changes-check', 'workspace-changes',
+  'section-save', 'section-order', 'section-delete',
+  'avatar-library', 'avatar-import', 'avatar-delete', 'avatar',
   'session-export', 'session-import', 'vcs-info', 'worktree-list', 'worktree-create', 'worktree-remove', 'worktree-switch',
   'automation-list', 'automation-create', 'automation-update', 'automation-delete', 'automation-action',
 ])
 
+// Parse a unified diff into the hunk rows DS Bot's change review renders.
+function patchHunks(patch) {
+  const hunks = []
+  let current = null
+  for (const line of String(patch ?? '').split(/\r?\n/)) {
+    const header = /^@@\s+-([0-9]+)(?:,[0-9]+)?\s+\+([0-9]+)(?:,[0-9]+)?\s+@@/.exec(line)
+    if (header !== null) {
+      current = { oldStart: Number(header[1]), newStart: Number(header[2]), lines: [] }
+      hunks.push(current)
+      continue
+    }
+    if (current === null) continue
+    if (line.startsWith('\\')) continue
+    if (line.startsWith('+') || line.startsWith('-') || line.startsWith(' ')) current.lines.push(line)
+  }
+  return hunks
+}
+
+async function sessionChangeList(opencode, sessionId) {
+  const raw = await opencode.sessionDiff(sessionId).catch(() => undefined)
+  const list = Array.isArray(raw) ? raw : (raw?.data ?? [])
+  return Array.isArray(list) ? list : []
+}
+
 export function createHandlers(ctx) {
-  const { config, team, opencode, catalog, approvals, forms, staged, workspace, backgrounds, schedules, rooms, update, terminals, usage, autostart } = ctx
+  const { config, team, opencode, catalog, approvals, forms, staged, workspace, backgrounds, schedules, memory, side, sections, avatars, rooms, update, terminals, usage, autostart } = ctx
 
   const newTransferId = (prefix) => {
     const alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
@@ -288,7 +316,7 @@ export function createHandlers(ctx) {
         }
       }
 
-      return buildState(team, { model, models, approvals: approvals.view(), questions: forms.view() })
+      return buildState(team, { model, models, approvals: approvals.view(), questions: forms.view(), sideChats: side.view() })
     }],
 
     ['chat', async (body) => {
@@ -420,6 +448,8 @@ export function createHandlers(ctx) {
       name: typeof body.name === 'string' ? body.name : '',
       mode: body.mode,
       admin: body.admin,
+      avatar: body.avatar,
+      sectionId: body.sectionId,
     })],
 
     ['update-room', async (body) => {
@@ -1243,14 +1273,61 @@ export function createHandlers(ctx) {
     }],
 
     ['set-flags', async (body) => {
-      const bot = team.bot(String(body.id ?? body.botId ?? ''))
-      if (!bot) return fail('Unknown Bot', 'bot/not-found')
-      const patch = {}
-      if (typeof body.pinned === 'boolean') patch.pinned = body.pinned
-      if (typeof body.hidden === 'boolean') patch.hidden = body.hidden
-      await team.updateBot(bot.id, patch)
+      const id = String(body.id ?? body.botId ?? '')
+      const bot = team.bot(id)
+      const room = team.state.rooms.find((entry) => entry.id === id || entry.sessionId === id)
+      if (!bot && !room) return fail('Unknown conversation', 'bot/not-found')
+      if (bot) {
+        const patch = {}
+        if (typeof body.pinned === 'boolean') patch.pinned = body.pinned
+        if (typeof body.hidden === 'boolean') patch.hidden = body.hidden
+        if (body.sectionId !== undefined) sections.moveTo(bot.id, body.sectionId)
+        await team.updateBot(bot.id, patch)
+        ctx.feed.emit('live', { key: 'flags-' + Date.now() })
+        return botView(bot, bot.model)
+      }
+      if (typeof body.pinned === 'boolean') {
+        if (body.pinned) room.pinned = true
+        else { delete room.pinned; delete room.pinOrder }
+      }
+      if (typeof body.hidden === 'boolean') {
+        if (body.hidden) room.hidden = true
+        else delete room.hidden
+      }
+      if (body.sectionId !== undefined) sections.moveTo(room.id, body.sectionId)
+      team.save()
       ctx.feed.emit('live', { key: 'flags-' + Date.now() })
-      return botView(bot, bot.model)
+      return { id: room.id, name: room.name }
+    }],
+    ['pin-order', async (body) => {
+      const entries = [...team.state.bots.filter((entry) => entry.id !== team.state.mainBotId), ...team.state.rooms]
+      const pinned = entries.filter((entry) => entry.pinned === true)
+      if (Array.isArray(body.ids)) {
+        const ids = body.ids.map(String)
+        const known = new Set(pinned.map((entry) => entry.id))
+        const ordered = [...ids.filter((id) => known.has(id)), ...pinned.map((entry) => entry.id).filter((id) => !ids.includes(id))]
+        for (const [index, id] of ordered.entries()) {
+          const entry = entries.find((item) => item.id === id)
+          if (entry !== undefined) entry.pinOrder = index
+        }
+      } else if (typeof body.moveId === 'string' && typeof body.targetId === 'string') {
+        const move = pinned.find((entry) => entry.id === body.moveId)
+        const target = pinned.find((entry) => entry.id === body.targetId)
+        if (move !== undefined && target !== undefined) {
+          const group = pinned
+            .filter((entry) => (entry.sectionId ?? null) === (move.sectionId ?? null))
+            .sort((a, b) => (a.pinOrder ?? 0) - (b.pinOrder ?? 0) || (a.createdAt ?? 0) - (b.createdAt ?? 0))
+          const list = group.map((entry) => entry.id).filter((id) => id !== move.id)
+          const at = list.indexOf(target.id)
+          if (at >= 0) list.splice(body.position === 'after' ? at + 1 : at, 0, move.id)
+          for (const [index, id] of list.entries()) {
+            const entry = entries.find((item) => item.id === id)
+            if (entry !== undefined) entry.pinOrder = index
+          }
+        }
+      }
+      team.save()
+      return true
     }],
 
     // The DSH settings sections are not this host's; answer empty so the shell settles.
@@ -1263,6 +1340,95 @@ export function createHandlers(ctx) {
     ['engine-account-signin', async () => fail('OC Bot does not sign in to a cloud account', 'bot/unsupported')],
     ['engine-account-signout', async () => ({ available: false, view: null })],
     // DS Bot's native Scheduled tasks panel, mapped onto opencode automations.
+    // Local memory store for DS Bot's native Memory panel and Bot/group cards.
+    ['memory-view', async (body) => memory.view(body ?? {})],
+    ['memory-add', async (body) => memory.add(body ?? {})],
+    ['memory-edit', async (body) => memory.edit(body ?? {})],
+    ['memory-forget', async (body) => memory.forget(body ?? {})],
+    ['memory-pin', async (body) => memory.pin(body ?? {})],
+    ['memory-move', async (body) => memory.move(body ?? {})],
+    ['memory-layer', async (body) => memory.layer(body ?? {})],
+    ['memory-history', async (body) => memory.history(body ?? {})],
+    ['memory-restore', async (body) => memory.restore(body ?? {})],
+    ['memory-tidy-undo', async (body) => memory.tidyUndo(body ?? {})],
+    ['memory-ask', async (body) => memory.ask(body ?? {})],
+
+    // The full Usage page: opencode's totals sampled into an hourly ledger.
+    ['usage', async (body) => usage.view({ timeZone: typeof body?.timeZone === 'string' ? body.timeZone.slice(0, 64) : undefined })],
+
+    // Side chats: asides on a Bot's private chat, stored apart from the Session.
+    ['side-new', async (body) => side.newChat(body ?? {})],
+    ['side-ask', async (body) => side.ask(body ?? {})],
+    ['side-cancel', async (body) => side.cancel(body ?? {})],
+    ['side-close', async (body) => side.close(body ?? {})],
+    ['btw-delete', async () => true],
+
+    // Sidebar sections persisted in the team state.
+    ['section-save', async (body) => {
+      const section = sections.save(body ?? {})
+      if (body?.withRevision === true) return { section: { ...section }, revision: team.revision }
+      return section
+    }],
+    ['section-order', async (body) => {
+      sections.order(body?.ids)
+      return Array.isArray(team.state.sections) ? team.state.sections : []
+    }],
+    ['section-delete', async (body) => {
+      sections.remove(String(body?.id ?? ''))
+      return Array.isArray(team.state.sections) ? team.state.sections : []
+    }],
+
+    // Turn change review backed by opencode's session diff (the whole session when no
+    // per-turn seq is tracked).
+    ['changes-check', async (body) => {
+      const sessionId = String(body?.sessionId ?? '')
+      if (sessionId === '' || !Number.isInteger(Number(body?.seq))) return false
+      return (await sessionChangeList(opencode, sessionId)).length > 0
+    }],
+    ['workspace-changes', async (body) => {
+      const sessionId = String(body?.sessionId ?? '')
+      if (sessionId === '') return fail('Missing session', 'bot/invalid')
+      const list = await sessionChangeList(opencode, sessionId)
+      const seq = Number.isInteger(body?.seq) ? body.seq : 1
+      if (Number.isInteger(body?.index)) {
+        const entry = list[body.index]
+        if (entry === undefined) throw Object.assign(new Error('This file diff is no longer available'), { code: 'bot/stale' })
+        const path = String(entry.file ?? entry.path ?? '')
+        const patch = typeof entry.patch === 'string' ? entry.patch : ''
+        return {
+          kind: 'text',
+          path,
+          hunks: patchHunks(patch),
+          ...(entry.status === 'added' ? { before: false } : {}),
+          ...(entry.status === 'deleted' ? { after: false } : {}),
+        }
+      }
+      const files = list.map((entry, index) => ({
+        index,
+        path: String(entry.file ?? entry.path ?? ''),
+        display: String(entry.file ?? entry.path ?? ''),
+        added: Number(entry.additions ?? entry.added ?? 0) || 0,
+        deleted: Number(entry.deletions ?? entry.deleted ?? 0) || 0,
+        ...(entry.binary === true ? { binary: true } : {}),
+        ...(entry.oversized === true ? { oversized: true } : {}),
+      }))
+      return {
+        sessionId,
+        seq,
+        turn: seq,
+        total: files.length,
+        added: files.reduce((sum, file) => sum + file.added, 0),
+        deleted: files.reduce((sum, file) => sum + file.deleted, 0),
+        files,
+      }
+    }],
+
+    // The avatar library and direct avatar image lookups.
+    ['avatar-library', async (body) => avatars.libraryView(body ?? {})],
+    ['avatar-import', async (body) => avatars.importPhotos(Array.isArray(body?.items) ? body.items : [])],
+    ['avatar-delete', async (body) => avatars.deletePhoto(String(body?.id ?? ''))],
+    ['avatar', async (body) => avatars.imageFor(body ?? {})],
+
     ['schedules', async () => schedules.view()],
     ['schedule-create', async (body) => schedules.create(body ?? {})],
     ['schedule-delete', async (body) => schedules.remove(body ?? {})],
@@ -1612,6 +1778,8 @@ export async function handleBot({ endpoint, payload }, ctx) {
         return fail('opencode is unavailable', 'bot/unavailable')
       }
       if (error?.code === 'bot/not-found') return fail(error.message, 'bot/not-found')
+      if (error?.code === 'bot/invalid') return fail(error.message, 'bot/invalid')
+      if (error?.code === 'bot/stale') return fail(error.message, 'bot/stale')
       return fail(error?.message ?? 'Request failed', 'bot/internal')
     }
   }

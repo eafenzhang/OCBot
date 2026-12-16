@@ -73,3 +73,22 @@
 原生 Files/Terminal/Scheduled tasks 接入后，契约剩 77 个未对接端点。优先可做：记忆系统 `memory-*`（2–3 天）、旁支对话 `side-*`（1.5–2 天）、原生 Changes 审查 `workspace-changes`（1 天）、原生 Usage 页（1–2 天）、子会话/跟踪 `session-subagents/trace`（1–2 天）、权限规则（1 天）、Sidebar 分区/头像库（各 0.5 天）、语音/Web 搜索（1–2 天）。
 
 opencode 还没入口的：会话收件箱、上下文用量/指令、文件写入/查找、技能激活、MCP 管理、默认模型/Provider 认证、产物/媒体、后台任务记录、图片/视频/语音生成、VCS 扩展、远程机器。完整表见 [gaps.md](gaps.md)。
+
+## 七、2026-12-16 本轮执行结果
+
+已完成（契约 86 已对接 / 60 已删除 / 55 未对接）：
+
+- 记忆系统 `memory-*` 11 个端点 + 原生 Memory 面板/历史/撤销/固定/移动（本地 `memory.json`）
+- 旁支对话 `side-*` + `/side` 与 Bot 侧栏旁支面板、`state.sideChats` 持久化
+- 原生 Usage 页恢复（`usage` 端点，60 秒采样台账、按浏览器时区返回小时行）
+- Sidebar 分区 `section-*`、`set-flags` 群聊/分区、`pin-order`
+- 头像库 `avatar-library/import/delete`、`avatar`，创建/设置 Bot 与群聊头像恢复
+- `changes-check` / `workspace-changes` 后端（基于 opencode session diff）；原生会话内 Changes 卡片事件仍待 opencode 提供逐轮 diff
+
+下一批建议：
+
+1. 若 opencode 事件能提供逐轮 diff，补 `workspace/changes` 事件合成，让原生 Changes 卡片可见
+2. 文件写入/查找（原生 Files 面板只读，是否开放编辑需产品决定）
+3. MCP 管理与默认模型/Provider 认证
+4. 会话收件箱、上下文用量/指令条目
+5. 托盘图标、单实例聚焦、更新渠道 stable/beta（交付体验）

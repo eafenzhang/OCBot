@@ -16,7 +16,6 @@
       "secrets",
       "privacy",
       "feedback",
-      "usage",
       "plugins"
     ],
     "components": [
@@ -33,7 +32,6 @@
       "NewGroupForm",
       "PrivacyPage",
       "FeedbackPage",
-      "UsagePage",
       "PluginsPage"
     ]
   },
