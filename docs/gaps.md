@@ -202,3 +202,18 @@
 - **指令条目管理**：关于页新增「指令条目」卡片，读取 Main Bot 当前会话的 `instructions/entries`，支持新增/更新（JSON 或纯文本自动解析）与二次确认删除。
 - **ContextMeter 压缩按钮**：正常聊天动作新增 `sessionCompact`（`session-compact`），构建期给正常聊天 ContextMeter 传入 `onCompact`，弹层中可直接压缩会话。
 - 校验：浏览器启动无控制台错误；新接口 `job-list`、`job-cancel` 参数校验、`session-instructions` 均通过；构建与 smoke 通过。
+
+## 2026-12-16 第六批：仓库扩展入口
+
+- 新增引擎 `vcs-base` / `vcs-diff` / `vcs-init`（映射 opencode `/vcs/base`、`/vcs/diff`、`/vcs/init`）。
+- 关于页新增「仓库」卡片：显示当前工作目录、分支、review base、工作区改动文件（状态/增删行数）；未检测到版本控制时提供二次确认「初始化仓库」。
+- 校验：源引擎临时目录实测 vcs-info（分支 master）、vcs-base、vcs-diff；浏览器启动无控制台错误。
+
+### 2026-12-16 任务栏图标清晰度
+
+- 图标源新增 SVG 版本（`ocbot-icon.svg`，按任意 DPI 矢量渲染）以及 32/48/64 独立 PNG，页面同时声明 SVG + 多尺寸 PNG + multi-size ICO，并用 `?v=4` 避开 Edge favicon 缓存。
+- `packaging/ocbot.ico` 增加到 16/20/24/32/40/48/64/96/128/256 十档，匹配 125%/150%/200% 任务栏缩放。
+
+### 2026-12-16 交付产物收敛
+
+- 用户要求 `dist/` 只构建并保留 3 个版本：`OCBot-Setup-0.1.0.exe`、`OCBot-Standalone-0.1.0.exe`、`OCBot-Standalone-Setup-0.1.0.exe`。新增 `scripts/package-three.ps1` 自动完成并清理中间产物。

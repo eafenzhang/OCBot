@@ -599,6 +599,135 @@ try {
   else start()
 } catch { /* extras are optional */ }
 
+// Repository status, review base, changed files and init on the About page.
+try {
+  const ZH = (navigator.language || '').toLowerCase().startsWith('zh')
+  const callBot = async (endpoint, payload = {}) => {
+    const response = await fetch('/api/bot', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ endpoint, payload }),
+    })
+    return response.json()
+  }
+  let card = null
+  function buildCard() {
+    const wrap = document.createElement('div')
+    wrap.setAttribute('data-ocbot-vcs', '')
+    wrap.style.cssText = 'margin:12px 0 8px;padding:12px 14px;border:1px solid rgba(128,128,128,.28);border-radius:10px;font-size:13px'
+    const head = document.createElement('div')
+    head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px'
+    const title = document.createElement('div')
+    title.textContent = ZH ? '仓库' : 'Repository'
+    title.style.cssText = 'color:var(--ds-text-secondary,#8a8a8a)'
+    const refresh = document.createElement('button')
+    refresh.type = 'button'
+    refresh.className = 'bt-soft bt-soft-sm'
+    refresh.textContent = ZH ? '刷新' : 'Refresh'
+    head.append(title, refresh)
+    const summary = document.createElement('div')
+    summary.style.cssText = 'font-size:12px;opacity:.8;margin-bottom:6px;word-break:break-all'
+    const list = document.createElement('div')
+    list.style.cssText = 'display:flex;flex-direction:column;gap:4px;max-height:180px;overflow:auto'
+    const note = document.createElement('div')
+    note.style.cssText = 'font-size:12px;opacity:.7;margin-top:6px'
+    const renderFiles = (files) => {
+      list.textContent = ''
+      if (!Array.isArray(files) || files.length === 0) {
+        const empty = document.createElement('div')
+        empty.style.cssText = 'font-size:12px;opacity:.65'
+        empty.textContent = ZH ? '工作区没有未提交改动。' : 'No working-tree changes.'
+        list.append(empty)
+        return
+      }
+      for (const file of files.slice(0, 30)) {
+        const row = document.createElement('div')
+        row.style.cssText = 'display:flex;align-items:center;gap:8px;font-size:12px;font-family:Consolas,monospace'
+        const name = document.createElement('span')
+        name.textContent = file.file
+        name.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'
+        const stat = document.createElement('span')
+        stat.textContent = (file.status || '') + ' +' + (file.additions || 0) + ' -' + (file.deletions || 0)
+        stat.style.cssText = 'opacity:.75;white-space:nowrap'
+        row.append(name, stat)
+        list.append(row)
+      }
+    }
+    const reload = async () => {
+      refresh.disabled = true
+      note.textContent = ''
+      try {
+        const info = await callBot('vcs-info')
+        if (info?.ok !== true) throw new Error(info?.error?.message || (ZH ? '读取失败' : 'Could not read repository'))
+        const value = info.value || {}
+        summary.textContent = (ZH ? '目录：' : 'Folder: ') + (value.directory || '') + (value.branch ? ' · ' + (ZH ? '分支：' : 'branch: ') + value.branch : '')
+        if (!value.branch) {
+          list.textContent = ''
+          const row = document.createElement('div')
+          row.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap'
+          const text = document.createElement('span')
+          text.style.cssText = 'font-size:12px;opacity:.75'
+          text.textContent = ZH ? '当前目录还不是 Git 仓库。' : 'This folder is not a Git repository yet.'
+          const init = document.createElement('button')
+          init.type = 'button'
+          init.className = 'bt-soft bt-soft-sm'
+          init.textContent = ZH ? '初始化仓库' : 'Initialize repository'
+          let armed = false
+          init.onclick = async () => {
+            if (!armed) {
+              armed = true
+              init.textContent = ZH ? '再点一次初始化' : 'Click again to initialize'
+              setTimeout(() => { armed = false; if (init.isConnected) init.textContent = ZH ? '初始化仓库' : 'Initialize repository' }, 3000)
+              return
+            }
+            init.disabled = true
+            note.textContent = ZH ? '初始化中…' : 'Initializing…'
+            try {
+              const answer = await callBot('vcs-init')
+              if (answer?.ok === true) void reload()
+              else { note.textContent = answer?.error?.message || (ZH ? '初始化失败' : 'Initialize failed'); init.disabled = false }
+            } catch { note.textContent = ZH ? '初始化失败' : 'Initialize failed'; init.disabled = false }
+          }
+          row.append(text, init)
+          list.append(row)
+          return
+        }
+        const [base, diff] = await Promise.all([callBot('vcs-base'), callBot('vcs-diff', { mode: 'working' })])
+        const baseValue = base?.ok === true && base.value?.base ? base.value.base : null
+        if (baseValue) {
+          summary.textContent += ' · ' + (ZH ? '对比基线：' : 'base: ') + (baseValue.name || baseValue.ref || '')
+        }
+        renderFiles(diff?.ok === true ? diff.value?.files : [])
+      } catch (failure) {
+        note.textContent = failure?.message || (ZH ? '读取失败' : 'Could not read repository')
+      } finally {
+        refresh.disabled = false
+      }
+    }
+    refresh.onclick = () => void reload()
+    wrap.append(head, summary, list, note)
+    void reload()
+    return wrap
+  }
+  function place() {
+    const page = document.querySelector('.bt-settings-page[data-page="about"]')
+    if (!page) { card?.remove(); card = null; return }
+    if (card && page.contains(card)) return
+    card = buildCard()
+    const anchor = page.querySelector('[data-ocbot-sessions]') || page.querySelector('[data-ocbot-mcp]')
+    if (anchor && anchor.parentNode === page) page.insertBefore(card, anchor)
+    else page.append(card)
+  }
+  const start = () => {
+    if (typeof MutationObserver !== 'function') return
+    new MutationObserver(place).observe(document.body, { childList: true, subtree: true })
+    place()
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true })
+  else start()
+} catch { /* repository card is optional */ }
+
 // Background jobs on the About page: list opencode jobs and cancel running ones.
 try {
   const ZH = (navigator.language || '').toLowerCase().startsWith('zh')

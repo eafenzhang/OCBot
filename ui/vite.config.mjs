@@ -48,8 +48,13 @@ export default ({
           .replace('<title>DS Bot</title>', '<title>OC Bot</title>')
           .replace(
             '</head>',
-            '    <link rel="icon" type="image/x-icon" href="/favicon.ico">\n'
-            + '    <link rel="icon" type="image/png" sizes="256x256" href="/ocbot-icon.png">\n'
+            '    <link rel="icon" type="image/svg+xml" href="/ocbot-icon.svg?v=4">\n'
+            + '    <link rel="icon" type="image/png" sizes="32x32" href="/ocbot-icon-32.png?v=4">\n'
+            + '    <link rel="icon" type="image/png" sizes="48x48" href="/ocbot-icon-48.png?v=4">\n'
+            + '    <link rel="icon" type="image/png" sizes="64x64" href="/ocbot-icon-64.png?v=4">\n'
+            + '    <link rel="icon" type="image/png" sizes="256x256" href="/ocbot-icon.png?v=4">\n'
+            + '    <link rel="icon" type="image/x-icon" sizes="any" href="/favicon.ico?v=4">\n'
+            + '    <link rel="apple-touch-icon" href="/ocbot-icon.png?v=4">\n'
             + '    <link rel="stylesheet" href="/brand.css">\n'
             + '    <script src="/bridge.js"></script>\n'
             + '  </head>',
@@ -96,11 +101,13 @@ export default ({
           fileName: 'favicon.ico',
           source: readFileSync(resolve(here, '..', 'packaging', 'ocbot.ico')),
         })
-        this.emitFile({
-          type: 'asset',
-          fileName: 'ocbot-icon.png',
-          source: readFileSync(resolve(here, 'src', 'ocbot-icon.png')),
-        })
+        for (const name of ['ocbot-icon.png', 'ocbot-icon-32.png', 'ocbot-icon-48.png', 'ocbot-icon-64.png', 'ocbot-icon.svg']) {
+          this.emitFile({
+            type: 'asset',
+            fileName: name,
+            source: readFileSync(resolve(here, 'src', name)),
+          })
+        }
       },
     },
   ],

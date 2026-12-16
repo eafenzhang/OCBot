@@ -44,7 +44,7 @@ export const MVP_ENDPOINTS = new Set([
   'usage', 'side-new', 'side-ask', 'side-cancel', 'side-close', 'btw-delete', 'changes-check', 'workspace-changes',
   'section-save', 'section-order', 'section-delete',
   'avatar-library', 'avatar-import', 'avatar-delete', 'avatar',
-  'permission-list', 'permission-delete', 'job-list', 'job-cancel', 'session-compact',
+  'permission-list', 'permission-delete', 'job-list', 'job-cancel', 'session-compact', 'vcs-base', 'vcs-diff', 'vcs-init',
   'mcp-list', 'mcp-save', 'mcp-delete', 'mcp-connect', 'mcp-disconnect',
   'session-export', 'session-import', 'vcs-info', 'worktree-list', 'worktree-create', 'worktree-remove', 'worktree-switch',
   'automation-list', 'automation-create', 'automation-update', 'automation-delete', 'automation-action',
@@ -1860,6 +1860,41 @@ export function createHandlers(ctx) {
         ...(provider === undefined ? {} : { provider }),
         status: Array.isArray(status) ? status : [],
       }
+    }],
+
+    // Review base, working diff and repository init around the same directory vcs-info uses.
+    ['vcs-base', async (body) => {
+      const bot = resolveBot(String(body.sessionId ?? body.botId ?? ''))
+      const directory = body.directory || bot?.workspace || team.workspace()
+      const query = '?location[directory]=' + encodeURIComponent(directory)
+      const raw = await opencode.request('/vcs/base' + query).catch(() => undefined)
+      const base = raw !== null && typeof raw === 'object' && Object.prototype.hasOwnProperty.call(raw, 'data') ? raw.data : raw
+      return { directory, base: base && typeof base === 'object' ? base : null }
+    }],
+    ['vcs-diff', async (body) => {
+      const bot = resolveBot(String(body.sessionId ?? body.botId ?? ''))
+      const directory = body.directory || bot?.workspace || team.workspace()
+      const mode = ['working', 'branch', 'committed'].includes(body.mode) ? body.mode : 'working'
+      const query = '?location[directory]=' + encodeURIComponent(directory) + '&mode=' + encodeURIComponent(mode)
+      const raw = await opencode.request('/vcs/diff' + query).catch(() => undefined)
+      const list = Array.isArray(raw) ? raw : (raw?.data ?? [])
+      return {
+        directory,
+        mode,
+        files: (Array.isArray(list) ? list : []).map((entry) => ({
+          file: String(entry?.file ?? entry?.path ?? ''),
+          additions: Number(entry?.additions ?? entry?.added ?? 0) || 0,
+          deletions: Number(entry?.deletions ?? entry?.deleted ?? 0) || 0,
+          status: String(entry?.status ?? 'modified'),
+        })).filter((entry) => entry.file !== ''),
+      }
+    }],
+    ['vcs-init', async (body) => {
+      const bot = resolveBot(String(body.sessionId ?? body.botId ?? ''))
+      const directory = body.directory || bot?.workspace || team.workspace()
+      const query = '?location[directory]=' + encodeURIComponent(directory)
+      await opencode.request('/vcs/init' + query, { method: 'POST' })
+      return { directory, initialized: true }
     }],
 
     // Worktrees for a project directory: list, create and remove through opencode.

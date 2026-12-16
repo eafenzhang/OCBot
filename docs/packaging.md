@@ -42,34 +42,27 @@ OC Bot 有两条分发线，共用同一套引擎与 UI：
 5. `~/.opencode/bin/opencode`
 6. `PATH` 上的 `opencode`
 
-## 构建
+## 构建（只保留 3 个发布产物）
+
+`dist/` 只保留以下 3 个文件，不再保留载荷目录与 zip：
+
+| 文件 | 说明 |
+| --- | --- |
+| `OCBot-Setup-0.1.0.exe` | 完整版安装包（内置 opencode CLI） |
+| `OCBot-Standalone-Setup-0.1.0.exe` | 独立版安装包（自动识别/在线安装运行时） |
+| `OCBot-Standalone-0.1.0.exe` | 单文件独立 exe（内嵌引擎 + UI） |
+
+一键构建：
 
 ```powershell
-# 完整版：启动器 + 引擎 + UI + opencode CLI
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1
-
-# 精简版：不带 CLI（运行时自动识别/在线安装）
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1 -Slim
-
-# 单文件独立 exe：内嵌引擎 + UI（同样自动识别/在线安装运行时）
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1 -Embedded
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package-three.ps1
 ```
 
-产物：
+脚本会依次构建 UI/引擎/启动器/单文件 exe、打包两份安装包，然后删除 `dist/OCBot`、`dist/OCBot-slim`、
+`dist/ocbot-engine.exe`、临时 zip 和旧文件，只留下上述 3 个产物并运行 `check-ui.ps1`。
 
-```
-dist/OCBot/                 完整版载荷
-dist/OCBot-slim/            精简版载荷
-  OCBot.exe                 启动器（约 1.2 MB）
-  ocbot-engine.exe          Bun 单文件引擎
-  resources/ui/             DS Bot UI 构建
-  resources/opencode/       仅完整版有
-dist/OCBot-win-x64.zip
-dist/OCBot-slim-win-x64.zip
-dist/OCBot-Standalone-0.1.0.exe   （-Embedded 单文件独立 exe）
-```
-
-`-SkipUi` 复用现有的 `ui/dist`，`-SkipEngine` 复用 `dist/ocbot-engine.exe`。
+开发时仍可单独使用 `scripts/package.ps1`（`-Embedded` / `-Slim` / 默认完整版）生成中间载荷目录，
+但发布前用 `package-three.ps1` 或手动清理 `dist`。
 
 ## 安装包
 
@@ -115,13 +108,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\smoke.ps1 -Payload d
 
 ## 图标与无控制台启动
 
-- 应用图标：`packaging/ocbot.ico`；构建脚本用 `scripts/set-icon.ps1` 通过 Win32 资源 API 写入启动器/单文件 exe，安装包设置 `SetupIconFile` 与 `UninstallDisplayIcon`，网页带 favicon 供 Edge 窗口显示
+- 应用图标：`packaging/ocbot.ico`（16/20/24/32/40/48/64/96/128/256 多尺寸）；构建脚本用 `scripts/set-icon.ps1` 通过 Win32 资源 API 写入启动器/单文件 exe，安装包设置 `SetupIconFile` 与 `UninstallDisplayIcon`；网页同时提供 SVG、32/48/64/256 PNG 与 favicon.ico 供 Edge 任务栏按 DPI 选择
 - 启动时启动器调用 `curl.exe`/`powershell.exe`/`tar.exe` 全部带 `CREATE_NO_WINDOW`；引擎启动 opencode 与下载/解压运行时使用 `windowsHide: true`，不会弹出命令行窗口
 
 ## 已知事项
 
 - Edge 是 Windows 自带的；没有做 Chromium 自带。
-- 程序没有托盘图标，窗口关闭后引擎按空闲退出。
+- 程序带 Windows 托盘图标（打开/退出菜单）；单实例聚焦，Edge app 使用独立 profile，窗口关闭后引擎按空闲退出。
 - 单文件 exe 首次运行会解压内嵌引擎/UI 到 `%APPDATA%\OCBot\app\<version>-<build-id>`，只解压一次；build-id 由构建生成，旧缓存不会被新 exe 复用。
 - 启动器通过 `/healthz` 的 `build` 字段确认正在运行的引擎与当前构建一致才复用，否则选择新端口启动。
 - 更新：启动器后台检查/下载/校验暂存，关于页可检查更新与配置更新源，`apply-update.ps1` 应用。

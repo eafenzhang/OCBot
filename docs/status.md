@@ -92,6 +92,16 @@
 - 关于页「指令条目」卡片（Main Bot 会话 instructions/entries 增删改）
 - 正常聊天 ContextMeter 弹层增加压缩会话按钮（sessionCompact -> session-compact）
 
+## 第六批接入（2026-12-16）
+
+- 关于页「仓库」卡片：分支、review base、改动文件、初始化仓库（vcs-base/vcs-diff/vcs-init）
+
+## 交付产物收敛（2026-12-16）
+
+- `dist/` 只保留 3 个产物：`OCBot-Setup-0.1.0.exe`、`OCBot-Standalone-Setup-0.1.0.exe`、`OCBot-Standalone-0.1.0.exe`
+- 一键构建脚本 `scripts/package-three.ps1` 会在安装包编译后清理中间目录/zip/旧文件
+- 任务栏图标清晰度：新增 SVG + 32/48/64 PNG + 10 尺寸 ICO，favicon 链接带 `?v=4` 破缓存
+
 ## 已知问题
 
 | 问题 | 影响 | 位置 |
