@@ -4,15 +4,15 @@ version = 4
 
 [[package]]
 name = "ocbot-engine-host"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "ocbot-launcher"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "ocbot-shell"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ocbot-engine-host",
  "ocbot-surface",
@@ -20,4 +20,4 @@ dependencies = [
 
 [[package]]
 name = "ocbot-surface"
-version = "0.1.0"
+version = "0.1.1"

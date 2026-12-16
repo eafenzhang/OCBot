@@ -180,6 +180,24 @@ export function createHandlers(ctx) {
   // Providers are opencode's configured providers (its /config documents) plus the
   // credential store. DS Bot's page wants them flat, with each model's ref and a key
   // state; those documents are the only honest source on this host.
+  const PROVIDER_PROTOCOLS = ['openai-completions']
+  const PROVIDER_DEFAULTS = { contextWindow: 128000, maxTokens: 16384, input: ['text'] }
+  const PROVIDER_REASONING = ['low', 'medium', 'high']
+  const PROVIDER_PRESETS = [
+    { id: 'deepseek', name: 'DeepSeek API', baseURL: 'https://api.deepseek.com/v1', models: ['deepseek-chat', 'deepseek-reasoner'] },
+    { id: 'openai', name: 'OpenAI', baseURL: 'https://api.openai.com/v1', models: ['gpt-4.1', 'gpt-4.1-mini'] },
+    { id: 'zai-api', name: 'Z.AI', baseURL: 'https://api.z.ai/api/paas/v4', models: ['glm-5.3', 'glm-5.3-flash', 'glm-5.2', 'glm-4.7'] },
+    { id: 'zai-api-cn', name: 'Zhipu (GLM) CN', baseURL: 'https://open.bigmodel.cn/api/paas/v4', models: ['glm-5.3', 'glm-5.3-flash', 'glm-5.2', 'glm-4.7'] },
+    { id: 'qwen', name: 'Qwen (DashScope)', baseURL: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', models: ['qwen4-max-preview', 'qwen3.8-max', 'qwen3.8-flash', 'qwen3.7-plus'] },
+    { id: 'qwen-cn', name: 'Qwen (DashScope) CN', baseURL: 'https://dashscope.aliyuncs.com/compatible-mode/v1', models: ['qwen4-max-preview', 'qwen3.8-max', 'qwen3.8-flash', 'qwen3.7-plus'] },
+    { id: 'stepfun', name: 'StepFun', baseURL: 'https://api.stepfun.ai/v1', models: ['step-5-preview', 'step-3.7-flash', 'step-3.5-flash'] },
+    { id: 'stepfun-cn', name: 'StepFun CN', baseURL: 'https://api.stepfun.com/v1', models: ['step-5-preview', 'step-3.7-flash', 'step-3.5-flash'] },
+    { id: 'volcengine-cn', name: 'Volcengine Ark CN', baseURL: 'https://ark.cn-beijing.volces.com/api/v3', models: ['doubao-seed-2.1-pro', 'doubao-seed-2.1-lite', 'doubao-seed-2.0-code'] },
+    { id: 'minimax-token-plan', name: 'MiniMax Token Plan', baseURL: 'https://api.minimax.io/v1', models: ['MiniMax-M3.1-Flash', 'MiniMax-M3', 'MiniMax-M2.7'] },
+    { id: 'minimax-token-plan-cn', name: 'MiniMax Token Plan CN', baseURL: 'https://api.minimaxi.com/v1', models: ['MiniMax-M3.1-Flash', 'MiniMax-M3', 'MiniMax-M2.7'] },
+    { id: 'kimi-coding-global', name: 'Kimi Code', baseURL: 'https://api.kimi.ai/coding/v1', models: ['k3.1-pro', 'k3.1-pro-highspeed', 'k3', 'kimi-for-coding'] },
+  ]
+
   const configDocs = async () => {
     const raw = await opencode.request('/config').catch(() => [])
     return Array.isArray(raw) ? raw : (raw?.data ?? [])
@@ -220,6 +238,21 @@ export function createHandlers(ctx) {
     }
   }
 
+  async function rawProviderEntries() {
+    const file = await configFilePath()
+    if (file === undefined) return {}
+    const read = readConfigText(file)
+    if (!read.ok) return {}
+    const providers = read.config?.providers
+    return providers !== null && typeof providers === 'object' && !Array.isArray(providers) ? providers : {}
+  }
+
+  async function rawProviderEntry(providerId) {
+    const providers = await rawProviderEntries()
+    const entry = providers[providerId]
+    return entry !== null && typeof entry === 'object' && !Array.isArray(entry) ? entry : undefined
+  }
+
   async function writeProviderConfig(providerId, entry) {
     const file = await configFilePath()
     if (file === undefined) return { ok: false, error: 'opencode has no config directory' }
@@ -231,7 +264,8 @@ export function createHandlers(ctx) {
       : {}
     if (entry === null) delete providers[providerId]
     else providers[providerId] = entry
-    config.providers = providers
+    if (Object.keys(providers).length === 0) delete config.providers
+    else config.providers = providers
     try {
       mkdirSync(dirname(file), { recursive: true })
       writeFileSync(file, JSON.stringify(config, null, 2) + '\n', 'utf8')
@@ -253,29 +287,118 @@ export function createHandlers(ctx) {
     return undefined
   }
 
-  async function customDetailView(id) {
-    const entry = await providerConfigOf(id)
-    const models = Object.entries(entry?.models ?? {}).map(([modelId, model]) => ({ id: modelId, name: model?.name ?? modelId }))
+  const modelListOf = (raw) => {
+    if (Array.isArray(raw)) return raw
+    if (raw !== null && typeof raw === 'object') {
+      return Object.entries(raw).map(([id, model]) => ({
+        id,
+        ...(model !== null && typeof model === 'object' ? model : {}),
+        ...(typeof model?.name === 'string' && model.name !== '' ? { name: model.name } : {}),
+      }))
+    }
+    return []
+  }
+
+  const modelEntriesOf = (rawModels) => {
+    const models = {}
+    for (const item of Array.isArray(rawModels) ? rawModels : []) {
+      const id = typeof item === 'string' ? item.trim() : (typeof item?.id === 'string' ? item.id.trim() : '')
+      if (id === '') continue
+      const entry = {}
+      if (item !== null && typeof item === 'object') {
+        for (const [key, value] of Object.entries(item)) {
+          if (key === 'id' || value === undefined || value === null) continue
+          if (key === 'name' && (typeof value !== 'string' || value.trim() === '' || value.trim() === id)) continue
+          entry[key] = value
+        }
+      }
+      entry.name = typeof entry.name === 'string' && entry.name.trim() !== '' ? entry.name.trim() : id
+      models[id] = entry
+    }
+    return models
+  }
+
+  const providerKeyView = (id, credentials, fallback = false) => ({
+    configured: credentials.some((entry) => entry?.integrationID === id) || fallback,
+    writable: true,
+  })
+
+  function customProviderTemplate() {
+    return {
+      id: '',
+      name: '',
+      family: 'pi-ai',
+      declared: true,
+      custom: true,
+      isNew: true,
+      writable: true,
+      removable: false,
+      key: { configured: false, writable: true },
+      env: [],
+      fields: ['displayName', 'baseURL', 'api', 'key', 'models'],
+      displayName: { value: '', placeholder: '' },
+      baseURL: { value: '', placeholder: 'https://gateway.example/v1', env: [] },
+      api: { value: PROVIDER_PROTOCOLS[0], choices: [...PROVIDER_PROTOCOLS] },
+      models: { user: null, overrides: null, inherited: [], installed: [], served: [], defaults: { ...PROVIDER_DEFAULTS }, reasoningLevels: [...PROVIDER_REASONING], levelsOnly: false, listable: true, hasCatalog: false, maxModels: 500 },
+    }
+  }
+
+  async function customDetailView(id, source) {
+    const entry = source ?? (await rawProviderEntry(id)) ?? (await providerConfigOf(id))
+    const models = modelListOf(entry?.models)
+    const credentials = await credentialEntries()
     const baseURL = entry?.settings?.baseURL ?? entry?.options?.baseURL ?? ''
     return {
       id,
-      displayName: { value: entry?.name ?? id },
-      baseURL: { value: baseURL },
-      api: { value: 'openai-completions', choices: ['openai-completions'] },
-      models: { user: models, served: models, installed: [], inherited: [] },
-      key: { configured: true, writable: true },
+      name: entry?.name ?? id,
+      family: 'pi-ai',
+      declared: true,
+      custom: true,
       writable: true,
+      removable: true,
+      key: providerKeyView(id, credentials),
+      env: [],
       fields: ['displayName', 'baseURL', 'api', 'key', 'models'],
+      displayName: { value: entry?.name ?? id, placeholder: id },
+      baseURL: { value: baseURL, placeholder: 'https://gateway.example/v1', env: [] },
+      api: { value: PROVIDER_PROTOCOLS[0], choices: [...PROVIDER_PROTOCOLS] },
+      models: { user: models, overrides: null, inherited: [], installed: [], served: models, defaults: { ...PROVIDER_DEFAULTS }, reasoningLevels: [...PROVIDER_REASONING], levelsOnly: false, listable: true, hasCatalog: false, maxModels: 500 },
+    }
+  }
+
+  function presetDetailView(preset) {
+    const models = preset.models.map((id) => ({ id, name: id }))
+    return {
+      id: preset.id,
+      name: preset.name,
+      family: 'pi-ai',
+      declared: true,
+      isNew: true,
+      preset: true,
+      writable: true,
+      removable: false,
+      key: { configured: false, writable: true },
+      env: [],
+      fields: ['displayName', 'baseURL', 'api', 'key', 'models'],
+      displayName: { value: preset.name, placeholder: preset.name },
+      baseURL: { value: preset.baseURL, placeholder: preset.baseURL, env: [] },
+      api: { value: PROVIDER_PROTOCOLS[0], choices: [...PROVIDER_PROTOCOLS] },
+      models: { user: models, overrides: null, inherited: [], installed: [], served: [], defaults: { ...PROVIDER_DEFAULTS }, reasoningLevels: [...PROVIDER_REASONING], levelsOnly: false, listable: true, hasCatalog: false, maxModels: 500 },
     }
   }
 
   async function providersView() {
     const documents = await configDocs()
+    const rawEntries = await rawProviderEntries()
+    const credentials = await credentialEntries()
     const byProvider = new Map()
+    const configuredIds = new Set()
     for (const document of documents) {
       for (const [id, provider] of Object.entries(document?.info?.providers ?? {})) {
+        configuredIds.add(id)
         const models = chatModelsOf(id, provider)
         if (models.length === 0) continue
+        const custom = provider?.package !== undefined || rawEntries[id] !== undefined
         const known = byProvider.get(id)
         if (known !== undefined) {
           const seen = new Set(known.models.map((model) => model.id))
@@ -284,17 +407,21 @@ export function createHandlers(ctx) {
         }
         // opencode only lists a provider it can serve, so the presence of models is the
         // proof that it is authorised (a stored key, an account, or the environment).
-        // The key form still lets a different key be entered for providers that take one.
         byProvider.set(id, {
           id,
-          name: provider?.name ?? id,
+          name: provider?.name ?? rawEntries[id]?.name ?? id,
           models,
-          key: { configured: true },
+          key: custom ? providerKeyView(id, credentials) : { configured: true, writable: false },
+          custom,
+          removable: custom,
         })
       }
     }
     const providers = [...byProvider.values()].sort((a, b) => a.name.localeCompare(b.name))
-    return { available: true, providers, addable: [], protocols: ['openai-completions'] }
+    const addable = PROVIDER_PRESETS
+      .filter((preset) => !configuredIds.has(preset.id) && !byProvider.has(preset.id))
+      .map((preset) => ({ id: preset.id, name: preset.name, preset: true }))
+    return { available: true, providers, addable, protocols: [...PROVIDER_PROTOCOLS] }
   }
 
   async function credentialEntries() {
@@ -848,19 +975,13 @@ export function createHandlers(ctx) {
     ['providers', async () => providersView()],
 
     ['provider-detail', async (body) => {
-      if (body.custom === true) {
-        return {
-          id: '',
-          displayName: { value: '' },
-          baseURL: { value: '' },
-          api: { value: 'openai-completions', choices: ['openai-completions'] },
-          models: { user: [], served: [], installed: [], inherited: [] },
-          key: { configured: false, writable: true },
-          writable: true,
-          fields: ['displayName', 'baseURL', 'api', 'key', 'models'],
-        }
-      }
+      if (body.custom === true) return customProviderTemplate()
       const id = String(body.provider ?? '')
+      const raw = await rawProviderEntry(id)
+      const configured = await providerConfigOf(id)
+      if (raw !== undefined || configured?.package !== undefined) return customDetailView(id, raw ?? configured)
+      const preset = PROVIDER_PRESETS.find((entry) => entry.id === id)
+      if (preset !== undefined) return presetDetailView(preset)
       const view = await providersView()
       const provider = view.providers.find((entry) => entry.id === id)
       if (provider === undefined) {
@@ -873,10 +994,6 @@ export function createHandlers(ctx) {
           key: { configured: false },
           fields: ['key'],
         }
-      }
-      const configured = await providerConfigOf(id)
-      if (configured !== undefined && configured.package !== undefined) {
-        return await customDetailView(id)
       }
       return {
         id: provider.id,
@@ -901,22 +1018,21 @@ export function createHandlers(ctx) {
       const provider = String(body.provider ?? '').trim()
       const idOk = /^[a-z0-9][a-z0-9._-]*$/i.test(provider)
       if (!idOk) return fail('Use letters, numbers, dots, dashes or underscores for the provider id', 'bot/invalid')
-      const name = String(body.name ?? body.config?.displayName ?? provider).trim() || provider
-      const baseURL = String(body.baseURL ?? body.config?.baseURL ?? '').trim()
-      if (body.custom === true && baseURL === '') return fail('Enter the endpoint URL', 'bot/invalid')
-      const rawModels = Array.isArray(body.models) ? body.models : (Array.isArray(body.config?.models) ? body.config.models : [])
-      const models = {}
-      for (const item of rawModels) {
-        if (typeof item === 'string' && item.trim() !== '') models[item.trim()] = { name: item.trim() }
-        else if (item && typeof item.id === 'string' && item.id.trim() !== '') {
-          models[item.id.trim()] = { name: typeof item.name === 'string' && item.name.trim() !== '' ? item.name.trim() : item.id.trim() }
-        }
-      }
+      const config = body.config !== null && typeof body.config === 'object' && !Array.isArray(body.config) ? body.config : {}
+      const preset = PROVIDER_PRESETS.find((entry) => entry.id === provider)
+      const name = String(body.name ?? config.displayName ?? preset?.name ?? provider).trim() || provider
+      const baseURL = String(body.baseURL ?? config.baseURL ?? preset?.baseURL ?? '').trim()
+      if (baseURL === '') return fail('Enter the endpoint URL', 'bot/invalid')
+      const api = String(body.api ?? config.api ?? PROVIDER_PROTOCOLS[0]).trim() || PROVIDER_PROTOCOLS[0]
+      if (!PROVIDER_PROTOCOLS.includes(api)) return fail('Only OpenAI Chat Completions is supported', 'bot/invalid')
+      const rawModels = Array.isArray(body.models) ? body.models : (Array.isArray(config.models) ? config.models : (preset?.models?.map((id) => ({ id, name: id })) ?? []))
+      const models = modelEntriesOf(rawModels)
+      if (Object.keys(models).length === 0) return fail('Add at least one model', 'bot/invalid')
       const entry = {
         name,
         package: 'aisdk:@ai-sdk/openai-compatible',
-        ...(baseURL === '' ? {} : { settings: { baseURL } }),
-        ...(Object.keys(models).length === 0 ? {} : { models }),
+        settings: { baseURL },
+        models,
       }
       const saved = await writeProviderConfig(provider, entry)
       if (!saved.ok) return fail(saved.error, 'bot/invalid')
@@ -930,36 +1046,39 @@ export function createHandlers(ctx) {
     ['provider-save', async (body) => {
       const provider = String(body.provider ?? body.id ?? '')
       const patch = body.patch ?? {}
+      const raw = await rawProviderEntry(provider)
       const configured = await providerConfigOf(provider)
-      if (configured !== undefined && configured.package !== undefined) {
-        let baseURL = configured.settings?.baseURL ?? configured.options?.baseURL ?? ''
-        let name = configured.name ?? provider
-        let models = { ...(configured.models ?? {}) }
+      if (raw !== undefined || configured?.package !== undefined) {
+        const base = raw ?? { name: configured?.name ?? provider, package: 'aisdk:@ai-sdk/openai-compatible', settings: { baseURL: configured?.settings?.baseURL ?? configured?.options?.baseURL ?? '' }, models: configured?.models ?? {} }
+        let baseURL = base.settings?.baseURL ?? base.options?.baseURL ?? ''
+        let name = base.name ?? configured?.name ?? provider
+        let models = { ...(base.models ?? {}) }
         if (patch && typeof patch === 'object') {
           if (typeof patch.displayName === 'string' && patch.displayName.trim() !== '') name = patch.displayName.trim()
           if (typeof patch.baseURL === 'string') baseURL = patch.baseURL.trim()
           if (patch.baseURL === null) baseURL = ''
+          if (typeof patch.api === 'string' && patch.api !== '' && !PROVIDER_PROTOCOLS.includes(patch.api)) {
+            return fail('Only OpenAI Chat Completions is supported', 'bot/invalid')
+          }
           if (Array.isArray(patch.models)) {
-            models = {}
-            for (const item of patch.models) {
-              if (item && typeof item.id === 'string' && item.id.trim() !== '') {
-                models[item.id.trim()] = { name: typeof item.name === 'string' && item.name.trim() !== '' ? item.name.trim() : item.id.trim() }
-              }
-            }
+            models = modelEntriesOf(patch.models)
+            if (Object.keys(models).length === 0) return fail('Add at least one model', 'bot/invalid')
+          } else if (patch.models === null) {
+            return fail('Add at least one model', 'bot/invalid')
           }
         }
-        const saved = await writeProviderConfig(provider, {
-          ...configured,
-          name,
-          package: 'aisdk:@ai-sdk/openai-compatible',
-          settings: { ...(configured.settings ?? {}), ...(baseURL === '' ? {} : { baseURL }) },
-          models,
-        })
+        if (baseURL === '') return fail('Enter the endpoint URL', 'bot/invalid')
+        const entry = { ...base, name, package: 'aisdk:@ai-sdk/openai-compatible' }
+        delete entry.options
+        entry.settings = { ...(base.settings ?? {}), baseURL }
+        if (Object.keys(models).length > 0) entry.models = models
+        else delete entry.models
+        const saved = await writeProviderConfig(provider, entry)
         if (!saved.ok) return fail(saved.error, 'bot/invalid')
         if (body.key === null) await removeProviderKey(provider)
         else if (typeof body.key === 'string' && body.key.trim() !== '') await saveProviderKey(provider, body.key.trim())
         catalog.invalidate?.()
-        return customDetailView(provider)
+        return customDetailView(provider, entry)
       }
       if (patch !== null && typeof patch === 'object' && Object.keys(patch).length > 0) {
         return fail('This provider is managed outside OC Bot; only its key can be changed', 'bot/invalid')
@@ -984,8 +1103,9 @@ export function createHandlers(ctx) {
 
     ['provider-remove', async (body) => {
       const provider = String(body.provider ?? '')
+      const raw = await rawProviderEntry(provider)
       const configured = await providerConfigOf(provider)
-      if (configured !== undefined && configured.package !== undefined) {
+      if (raw !== undefined || configured?.package !== undefined) {
         const saved = await writeProviderConfig(provider, null)
         if (!saved.ok) return fail(saved.error, 'bot/invalid')
       }

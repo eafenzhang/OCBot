@@ -237,3 +237,10 @@
   - 已保存权限规则
   - 启动（开机自启）
 - 浏览器实测：关于页只显示更新与原生链接；工具页所有区块正常渲染、无控制台错误。
+
+## 2026-12-16 第九批：修复模型服务商配置
+
+- 自定义服务商补全模型编辑：provider-detail 返回 DS Bot 期望的 family: 'pi-ai'、declared、模型编辑结构与协议选项，新增/编辑服务商时会出现模型编辑器，可添加/删除/修改模型后保存。
+- 编辑已有自定义服务商：provider-save 基于 opencode.json 原始条目合并修改，保留模型字段；保存/移除 key；删除最后一个自定义服务商时清理空的 providers 字段。
+- 添加服务商列表：providers 的 addable 不再为空，提供 DeepSeek、OpenAI、Z.AI、智谱、Qwen、StepFun、Volcengine、MiniMax、Kimi 等 OpenAI 兼容预设与自定义接口；provider-detail 为预设返回预填模板。
+- 浏览器实测：添加服务商页出现预设与自定义接口；自定义服务商可添加模型并保存；已有服务商可修改名称/地址并保存；无控制台错误。
